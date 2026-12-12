@@ -8,7 +8,7 @@ import { VENUE_ID, isVenueId, onVenueChange, setVenue } from "@shared/venue";
 const startVenue = new URLSearchParams(window.location.search).get("venue");
 if (isVenueId(startVenue)) setVenue(startVenue);
 
-// The whole app takes the selected festival's colour: Beach, Please! lime or NIBIRU pink (see tokens.css).
+// The whole app takes the selected festival's colour: Beach, Please! lime or NIBIRU pink #ffa0d1 (see tokens.css).
 const applyTheme = (id: string) => { document.documentElement.dataset.venue = id; };
 applyTheme(VENUE_ID);
 onVenueChange((id) => applyTheme(id));

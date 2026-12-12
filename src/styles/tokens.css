@@ -126,10 +126,10 @@ body {
 @property --color-neon-dim { syntax: "<color>"; inherits: true; initial-value: #0a3d12; }
 @property --color-on-neon { syntax: "<color>"; inherits: true; initial-value: #04120a; }
 :root[data-venue="nibiru"] {
-  --color-neon: #ff2e93;        /* NIBIRU neon pink (the map's #e5007e, lifted for a dark screen) */
-  --color-neon-soft: #ff7cc0;
-  --color-neon-dim: #4a0b2c;
-  --color-on-neon: #1a0410;
+  --color-neon: #ffa0d1;        /* NIBIRU pink, sampled from the NIBIRU "Cumpără bilet" button Mihai sent */
+  --color-neon-soft: #ffc4e3;
+  --color-neon-dim: #4a1d36;
+  --color-on-neon: #000000;     /* black text on the pink, as on that button */
 }
 
 /* Display headings: condensed, uppercase, tight */

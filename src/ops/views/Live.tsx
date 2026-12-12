@@ -223,7 +223,7 @@ export function Live({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
               className={cx("flex items-center gap-1.5 rounded-lg border border-line-strong bg-bg/85 px-2.5 py-1 text-[12px] backdrop-blur-md transition-colors", showDensity ? "text-ink" : "text-muted hover:text-ink")}
             >
               <span className={cx("h-1.5 w-1.5 rounded-full", showDensity ? "bg-neon" : "bg-line-strong")} />
-              Aglomerație
+              {DT[lang].toggle}
             </button>}
           </div>
           <div className="pointer-events-none absolute left-3 top-3 z-10 flex h-7 items-center gap-2.5 rounded-lg border border-line bg-bg/80 px-2.5 backdrop-blur-sm">
@@ -349,7 +349,7 @@ export function Live({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
               )}
             </>
           )}
-          {showDensity && w.density && <DensityPanel d={w.density} onPick={handlePick} />}
+          {showDensity && w.density && <DensityPanel d={w.density} onPick={handlePick} lang={lang} />}
         </div>
       </div>
     </div>
@@ -382,24 +382,33 @@ function Readout({ label, children, className = "" }: { label: string; children:
  * Crowd from opt-in phone locations: the busiest named places (people and people/m²) and totals per zone.
  * Cells and places with fewer than k phones show no number; nothing here identifies a person or a route.
  */
-function DensityPanel({ d, onPick }: { d: LocationDensity; onPick: (facilityId: string) => void }) {
+const DT = {
+  ro: { toggle: "Aglomerație", title: "Aglomerație din locații partajate", people: "oameni", phones: "telefoane", busiest: "Cele mai aglomerate locuri", zones: "Pe zone", under: "sub {k} tel.",
+    note: (d: LocationDensity) => `Celule de ~${Math.round(d.cellSize * d.metersPerUnit)}×${Math.round(d.cellSize * d.metersPerUnit)} m. Doar telefoanele care au ales să partajeze, estimat la ${Math.round(d.optInRate * 100)}% din public; celulele sub ${d.k} telefoane nu apar. Fără puncte, nume sau trasee. 4+ pers/m² = mulțime densă, 5+ = periculos.${d.realDevices ? ` ${d.realDevices} ${d.realDevices === 1 ? "telefon real" : "telefoane reale"}, restul simulat.` : " Mulțime simulată pentru demo."}`, unit: "pers/m²" },
+  en: { toggle: "Crowding", title: "Crowding from shared locations", people: "people", phones: "phones", busiest: "Busiest places", zones: "By zone", under: "under {k} phones",
+    note: (d: LocationDensity) => `Cells of ~${Math.round(d.cellSize * d.metersPerUnit)}×${Math.round(d.cellSize * d.metersPerUnit)} m. Only phones that chose to share, estimated at ${Math.round(d.optInRate * 100)}% of the crowd; cells under ${d.k} phones are hidden. No dots, names or routes. 4+ people/m² = dense crowd, 5+ = dangerous.${d.realDevices ? ` ${d.realDevices} real ${d.realDevices === 1 ? "phone" : "phones"}, the rest simulated.` : " Simulated crowd for the demo."}`, unit: "people/m²" },
+} as const;
+
+function DensityPanel({ d, onPick, lang }: { d: LocationDensity; onPick: (facilityId: string) => void; lang: "ro" | "en" }) {
   const [open, setOpen] = useState(true);
-  const fmt = (n: number) => n.toLocaleString("ro-RO");
+  const L = DT[lang];
+  const loc = lang === "en" ? "en-GB" : "ro-RO";
+  const fmt = (n: number) => n.toLocaleString(loc);
   const trendIcon = (t: "up" | "down" | "flat") => t === "up" ? TrendingUp : t === "down" ? TrendingDown : MoveRight;
   const hot = d.hotspots.slice(0, 8);
   return (
     <div data-testid="density-panel" className="panel shrink-0 rounded-xl border border-line">
       <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left">
         <span>
-          <span className="block text-[13px] font-semibold text-ink">Aglomerație din locații partajate</span>
-          <span className="block font-mono text-[11px] text-muted">~{fmt(d.estimatedPeople)} oameni · {fmt(d.sharing)} telefoane</span>
+          <span className="block text-[13px] font-semibold text-ink">{L.title}</span>
+          <span className="block font-mono text-[11px] text-muted">~{fmt(d.estimatedPeople)} {L.people} · {fmt(d.sharing)} {L.phones}</span>
         </span>
         <ChevronDown size={14} className={cx("shrink-0 text-muted transition-transform", open && "rotate-180")} />
       </button>
       {open && <div className="border-t border-line px-3.5 pb-3 pt-2.5">
         <div className="flex h-1.5 overflow-hidden rounded-[1px]">{DENSITY_COLORS.slice(1).map((c) => <i key={c} className="flex-1" style={{ background: c }} />)}</div>
-        <div className="mt-0.5 flex justify-between font-mono text-[9.5px] text-muted"><span>0,5</span><span>1,5</span><span>3</span><span>4,5+ pers/m²</span></div>
-        <p className="mb-1 mt-2.5 text-[10.5px] font-semibold uppercase tracking-wide text-muted">Cele mai aglomerate locuri</p>
+        <div className="mt-0.5 flex justify-between font-mono text-[9.5px] text-muted"><span>{lang === "en" ? "0.5" : "0,5"}</span><span>{lang === "en" ? "1.5" : "1,5"}</span><span>3</span><span>{lang === "en" ? "4.5" : "4,5"}+ {L.unit}</span></div>
+        <p className="mb-1 mt-2.5 text-[10.5px] font-semibold uppercase tracking-wide text-muted">{L.busiest}</p>
         <ul className="space-y-0.5">
           {hot.map((h) => {
             const Trend = trendIcon(h.trend);
@@ -409,25 +418,25 @@ function DensityPanel({ d, onPick }: { d: LocationDensity; onPick: (facilityId: 
                 <i className="h-2 w-2 shrink-0 rounded-full" style={{ background: DENSITY_COLORS[h.level] }} />
                 <span className="min-w-0 flex-1 truncate text-ink">{h.name}</span>
                 <span className="shrink-0 font-mono text-[11.5px] text-ink-2">~{fmt(h.estimated)}</span>
-                <span className="w-[62px] shrink-0 text-right font-mono text-[11.5px] font-semibold" style={{ color: DENSITY_COLORS[h.level] }}>{h.peakPpm.toLocaleString("ro-RO")}/m²</span>
+                <span className="w-[62px] shrink-0 text-right font-mono text-[11.5px] font-semibold" style={{ color: DENSITY_COLORS[h.level] }}>{h.peakPpm.toLocaleString(loc)}/m²</span>
                 <Trend size={11} className="shrink-0 text-muted" />
               </button>
             </li>;
           })}
         </ul>
-        <p className="mb-1 mt-2.5 text-[10.5px] font-semibold uppercase tracking-wide text-muted">Pe zone</p>
+        <p className="mb-1 mt-2.5 text-[10.5px] font-semibold uppercase tracking-wide text-muted">{L.zones}</p>
         <ul className="space-y-1">
           {d.zones.map((z) => {
             const zone = ZONES.find((x) => x.id === z.zoneId);
             const Trend = trendIcon(z.trend);
             return <li key={z.zoneId} className="flex items-center gap-2 px-1 text-[11.5px]">
-              <i className="h-2 w-2 shrink-0 rounded-full" style={{ background: z.suppressed ? "var(--color-line-strong)" : DENSITY_COLORS[z.level] }} title={z.suppressed ? undefined : CROWD_LEVELS[z.level]!.label.ro} />
-              <span className="min-w-0 flex-1 truncate text-ink-2">{zone?.name.ro ?? z.zoneId}</span>
-              <span className="flex shrink-0 items-center gap-1 font-mono text-ink">{z.suppressed ? <span className="text-muted">sub {d.k} tel.</span> : <>~{fmt(z.estimated)}<Trend size={11} className="text-muted" /></>}</span>
+              <i className="h-2 w-2 shrink-0 rounded-full" style={{ background: z.suppressed ? "var(--color-line-strong)" : DENSITY_COLORS[z.level] }} title={z.suppressed ? undefined : CROWD_LEVELS[z.level]!.label[lang]} />
+              <span className="min-w-0 flex-1 truncate text-ink-2">{zone?.name[lang] ?? z.zoneId}</span>
+              <span className="flex shrink-0 items-center gap-1 font-mono text-ink">{z.suppressed ? <span className="text-muted">{L.under.replace("{k}", String(d.k))}</span> : <>~{fmt(z.estimated)}<Trend size={11} className="text-muted" /></>}</span>
             </li>;
           })}
         </ul>
-        <p className="mt-2.5 text-[10px] leading-snug text-muted">Celule de ~{Math.round(d.cellSize * d.metersPerUnit)}×{Math.round(d.cellSize * d.metersPerUnit)} m. Doar telefoanele care au ales să partajeze, estimat la {Math.round(d.optInRate * 100)}% din public; celulele sub {d.k} telefoane nu apar. Fără puncte, nume sau trasee. 4+ pers/m² = mulțime densă, 5+ = periculos.{d.realDevices ? ` ${d.realDevices} ${d.realDevices === 1 ? "telefon real" : "telefoane reale"}, restul simulat.` : " Mulțime simulată pentru demo."}</p>
+        <p className="mt-2.5 text-[10px] leading-snug text-muted">{L.note(d)}</p>
       </div>}
     </div>
   );

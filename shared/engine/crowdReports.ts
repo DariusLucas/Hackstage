@@ -9,7 +9,7 @@
  * Every REPORTS_PER_SPIN confirmed reports unlock one spin of the reward wheel.
  */
 import type { QueueLevel, VenueId } from "../types";
-import { manualPlaces, statusForWaitMin, throughput, type PlaceReading } from "./manual";
+import { manualPlaces, statusForCrowd, statusForWaitMin, throughput, type PlaceReading } from "./manual";
 
 export type QueueKind = "queue_s" | "queue_m" | "queue_l";
 export type IssueKind = "closed" | "broken" | "packed" | "help";
@@ -138,7 +138,7 @@ export function review(state: CrowdReportState, id: string, ok: boolean, t: numb
 export function reportedWait(state: CrowdReportState, placeId: string, t: number, venueId: VenueId): number | undefined {
   let sum = 0, weight = 0;
   for (const r of state.reports) {
-    if (r.venueId !== venueId || r.placeId !== placeId || !isQueueKind(r.kind) || r.status === "dismissed" || r.status === "unconfirmed" || t - r.t > CONFIRM_WINDOW || r.t > t) continue;
+    if (r.venueId !== venueId || r.placeId !== placeId || !isQueueKind(r.kind) || r.status === "dismissed" || r.status === "unconfirmed" || t - r.t > (r.status === "confirmed" ? 2 * CONFIRM_WINDOW : CONFIRM_WINDOW) || r.t > t) continue;
     const w = r.staff ? 2 : 1;
     sum += KIND_MINUTES[r.kind] * w; weight += w;
   }
@@ -172,7 +172,16 @@ export function opsReports(state: CrowdReportState, venueId: VenueId, limit = 40
 export function withReports(places: Record<string, PlaceReading>, state: CrowdReportState, t: number, venueId: VenueId): Record<string, PlaceReading> {
   let out = places;
   for (const p of manualPlaces()) {
-    if (p.measure !== "queue" || places[p.id]) continue;
+    if (places[p.id]) continue;
+    if (p.measure === "crowd") {
+      // a stage reported as packed (not dismissed, last CONFIRM_WINDOW min) shows as near capacity
+      const packed = state.reports.filter((r) => r.venueId === venueId && r.placeId === p.id && r.kind === "packed" && r.status !== "dismissed" && r.status !== "unconfirmed" && t - r.t <= (r.status === "confirmed" ? 2 * CONFIRM_WINDOW : CONFIRM_WINDOW) && r.t <= t);
+      if (!packed.length || !p.capacity) continue;
+      if (out === places) out = { ...places };
+      const people = Math.round(p.capacity * 0.95);
+      out[p.id] = { placeId: p.id, measure: "crowd", min: people, max: people, mid: people, status: statusForCrowd(people, p.capacity), source: "reports", trend: "flat", lastT: Math.max(...packed.map((r) => r.t)), upcoming: false };
+      continue;
+    }
     const w = reportedWait(state, p.id, t, venueId);
     if (w === undefined) continue;
     if (out === places) out = { ...places };

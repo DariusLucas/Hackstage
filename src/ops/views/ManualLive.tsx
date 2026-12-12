@@ -31,7 +31,7 @@ export function ManualLive({ pulse }: { pulse: ReturnType<typeof useOpsPulse> })
   const worst = queues[0], biggest = crowds[0];
   const attention = queues.filter((x) => x.r.status !== "ok");
   const pickedPlace = places.find((p) => p.id === picked) ?? places.find((p) => p.id === `stage:${picked}`);
-  const empty = !view.entries.length;
+  const empty = !view.entries.length && !(w.crowdReports?.length);
 
   return (
     <div className="lg:flex lg:h-[calc(100dvh-80px)] lg:gap-3">

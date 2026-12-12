@@ -40,29 +40,211 @@ function ZonePressureChart({rows}:{rows:ZoneRow[]}){
   {ZONES.map((z,i)=><Area key={z.id} type="monotone" dataKey={z.id} name={z.name.ro} stroke={colors[i%colors.length]} strokeWidth={1.75} fill={colors[i%colors.length]} fillOpacity={.05} dot={false} isAnimationActive={false}/>)}
  </AreaChart></ResponsiveContainer>;
 }
-function HeatMatrix({heat,bucketMin}:{heat:PostEventReport["heat"];bucketMin:number}){
- const box=useRef<HTMLDivElement>(null),[width,setWidth]=useState(1000),reduce=useReducedMotion();
- useEffect(()=>{const el=box.current;if(!el)return;const read=()=>setWidth(Math.max(790,Math.floor(el.clientWidth)));read();const ro=new ResizeObserver(read);ro.observe(el);return()=>ro.disconnect()},[]);
- const cols=Math.max(1,...heat.map(x=>x.buckets.length)),left=132,right=10,gap=2,row=24,labelRows=3,labelBand=labelRows*14+6,top=labelBand+4;
- const cell=(width-left-right)/cols,height=top+heat.length*row+22;
- const ends=LINEUP.filter(s=>s.end>0&&s.end<=cols*bucketMin);
- const placed=useMemo(()=>layoutLabels(ends.map(s=>({key:s.id,x:left+s.end/bucketMin*cell,text:s.artist})),{width:left+cols*cell+right,rows:labelRows}),[cell,cols,bucketMin]);
- return <div ref={box} className="mt-3 overflow-x-auto"><svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Așteptare maximă pe puncte în intervale de 15 minute"><defs><pattern id="report-hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="5" stroke="var(--color-line)" strokeWidth="1"/></pattern></defs>
-  {heat.map((r,ri)=><g key={r.facilityId}><text x={left-10} y={top+ri*row+row/2+4} textAnchor="end" fontSize="12" fontFamily={MONO} fill="var(--color-ink)">{facilityName(r.facilityId)}</text>{r.buckets.map((v,ci)=><motion.rect key={ci} x={left+ci*cell+gap/2} y={top+ri*row+gap/2} width={Math.max(2,cell-gap)} height={row-gap} rx="3" fill={v<0?"url(#report-hatch)":calmTone(v)} initial={reduce?false:{opacity:0}} animate={{opacity:1}} transition={{duration:reduce?0:.18,delay:reduce?0:ci*.015}}><title>{facilityName(r.facilityId)} · {formatClock(ci*bucketMin)} · {v<0?"fără date":`${Math.round(v)} min`}</title></motion.rect>)}</g>)}
-  {Array.from({length:Math.ceil(cols/4)},(_,i)=><text key={i} x={left+i*4*cell} y={height-6} fontSize="11" fontFamily={MONO} fill="var(--color-muted)">{formatClock(i*4*bucketMin)}</text>)}
-  {placed.map(p=><g key={p.key}><line x1={p.x} x2={p.x} y1={4+p.row*14} y2={top+heat.length*row} stroke="var(--color-info)" strokeOpacity={.5} strokeDasharray="3 3"/><text x={p.x+(p.anchor==="start"?4:-4)} y={13+p.row*14} textAnchor={p.anchor} fontSize="11" fontFamily={MONO} fill="var(--color-muted)">{p.text}{p.truncated&&<title>{p.full}</title>}</text></g>)}
- </svg></div>
+function HeatMatrix({ heat, bucketMin }: { heat: PostEventReport["heat"]; bucketMin: number }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(1000);
+  const reduce = useReducedMotion();
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const read = () => setWidth(Math.max(790, Math.floor(el.clientWidth)));
+    read();
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const cols = Math.max(1, ...heat.map((x) => x.buckets.length));
+  const left = 132, right = 14, gap = 2, row = 24, labelRows = 4, rowPitch = 15, labelBand = labelRows * rowPitch + 8, top = labelBand + 4;
+  const cell = (width - left - right) / cols;
+  const height = top + heat.length * row + 24;
+  const ends = LINEUP.filter((s) => s.end > 0 && s.end <= cols * bucketMin);
+  const placed = useMemo(
+    () => layoutLabels(ends.map((s) => ({ key: s.id, x: left + (s.end / bucketMin) * cell, text: shortArtist(s.artist) })), { width: left + cols * cell + right, rows: labelRows, gap: 12 }),
+    [cell, cols, bucketMin],
+  );
+  return (
+    <div ref={box} className="mt-3 overflow-x-auto">
+      <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Așteptare maximă pe puncte în intervale de 15 minute">
+        <defs>
+          <pattern id="report-hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+            <line x1="0" y1="0" x2="0" y2="5" stroke="var(--color-line)" strokeWidth="1" />
+          </pattern>
+        </defs>
+        {heat.map((r, ri) => (
+          <g key={r.facilityId}>
+            <text x={left - 10} y={top + ri * row + row / 2 + 4} textAnchor="end" fontSize="12" fontFamily={MONO} fill="var(--color-ink)">
+              {facilityName(r.facilityId)}
+            </text>
+            {r.buckets.map((v, ci) => (
+              <motion.rect
+                key={ci}
+                x={left + ci * cell + gap / 2}
+                y={top + ri * row + gap / 2}
+                width={Math.max(2, cell - gap)}
+                height={row - gap}
+                rx="3"
+                fill={v < 0 ? "url(#report-hatch)" : calmTone(v)}
+                initial={reduce ? false : { opacity: 0 }}
+                animate={{ opacity: 1 }}
+                transition={{ duration: reduce ? 0 : .18, delay: reduce ? 0 : ci * .015 }}
+              >
+                <title>{facilityName(r.facilityId)} · {formatClock(ci * bucketMin)} · {v < 0 ? "fără date" : `${Math.round(v)} min`}</title>
+              </motion.rect>
+            ))}
+          </g>
+        ))}
+        {Array.from({ length: Math.ceil(cols / 4) }, (_, i) => (
+          <text key={i} x={left + i * 4 * cell} y={height - 6} fontSize="11" fontFamily={MONO} fill="var(--color-muted)">
+            {formatClock(i * 4 * bucketMin)}
+          </text>
+        ))}
+        {placed.map((p) => (
+          <g key={p.key}>
+            <line x1={p.x} x2={p.x} y1={4 + p.row * rowPitch} y2={top + heat.length * row} stroke="var(--color-info)" strokeOpacity={.45} strokeDasharray="3 3" />
+            <text x={p.x + (p.anchor === "start" ? 4 : -4)} y={14 + p.row * rowPitch} textAnchor={p.anchor} fontSize="10.5" fontFamily={MONO} fill="var(--color-muted)">
+              {p.text}
+              {p.truncated && <title>{p.full}</title>}
+            </text>
+          </g>
+        ))}
+      </svg>
+    </div>
+  );
 }
-export function Report({pulse}:{pulse:ReturnType<typeof useOpsPulse>}){
- const [r,setR]=useState<PostEventReport|null>(null);const [roi,setRoi]=useState({hourly:80,staff:3,saved:9,incidents:25,escalationPct:30,escalation:250,rewards:150,days:70});
- useEffect(()=>{pulse.report().then(setR).catch(()=>{})},[]);
- const report=r;const benefitDay=roi.incidents*(roi.saved/60)*roi.hourly*roi.staff+roi.incidents*(roi.escalationPct/100)*roi.escalation,saving=Math.round((benefitDay-roi.rewards)*roi.days);
- const zoneRows=useMemo(()=>buildZoneRows(pulse.history,report),[pulse.history,report]);
- const peak=report?.topProblems.slice(0,10)??[];
- return <div className="space-y-4 print:text-black"><header className="flex items-end justify-between"><div><Eyebrow>Analiză operațională</Eyebrow><h1 className="display mt-1 text-[34px] leading-none">Raport post-eveniment · Ziua 2</h1></div><Btn onClick={()=>window.print()}><Download size={15}/>Exportă / Printează</Btn></header>
-  <div className="grid grid-cols-12 gap-4"><Card className="col-span-8"><div className="flex items-end justify-between"><div><Eyebrow>Așteptare maximă pe zone în timp</Eyebrow><h2 className="h-section mt-1">Presiune pe zone · live istoric</h2></div><div className="flex gap-2">{ZONES.map((z,i)=><span key={z.id} className="flex items-center gap-1 text-[10px] text-muted"><i className="h-2 w-2 rounded-full" style={{background:colors[i%colors.length]}}/>{z.name.ro}</span>)}</div></div><div className="mt-3 h-[285px]"><ZonePressureChart rows={zoneRows}/></div><div className="mt-1 text-[9px] text-muted">Așteptarea maximă dintre punctele fiecărei zone, în minute · liniile verticale marchează finalul seturilor.</div></Card>
-   <Card className="col-span-4"><Eyebrow>Vârf maxim · top 10</Eyebrow><h2 className="h-section mt-1">Puncte sub presiune</h2><div className="mt-3 h-[305px]"><ResponsiveContainer width="100%" height="100%"><BarChart data={peak} layout="vertical" margin={{left:2,right:12,top:2,bottom:0}}><CartesianGrid {...chartTheme.grid}/><XAxis type="number" tick={chartTheme.tick} unit="m"/><YAxis type="category" dataKey="facilityId" width={112} interval={0} tickFormatter={facilityName} tick={chartTheme.tick}/><Tooltip contentStyle={chartTheme.tooltip.contentStyle} formatter={(v)=>`${v} min`}/><Bar dataKey="peakWaitMin" name="Vârf" radius={[0,4,4,0]}>{peak.map((p,i)=><Cell key={p.facilityId} fill={calmTone(p.peakWaitMin)}/>)}</Bar></BarChart></ResponsiveContainer></div>{report&&<p className="mt-1 text-[10px] text-muted">Minut critic calculat pentru fiecare punct · date din raportul de final.</p>}</Card></div>
-  <Card><div className="flex items-end justify-between"><div><Eyebrow>Presiune pe puncte · {report?.bucketMin??15} min / coloană</Eyebrow><h2 className="h-section mt-1">Hartă de căldură în timp</h2></div><div className="flex gap-3 text-[9px] text-muted"><span className="text-neon">Mică</span><span className="text-warn">Medie</span><span className="text-crit">Mare</span></div></div>{report?<HeatMatrix heat={report.heat} bucketMin={report.bucketMin}/>:<div className="mt-4 h-40 animate-pulse rounded bg-surface-2"/>}</Card>
-  <div className="grid grid-cols-12 gap-4"><Card className="col-span-8"><Eyebrow>Calculator economic · ipoteze editabile</Eyebrow><h2 className="h-section mt-1">ROI estimat</h2><div className="mt-3 grid grid-cols-4 gap-3">{[["Cost personal / oră (lei)","hourly"],["Personal / incident","staff"],["Minute economisite","saved"],["Incidente / zi","incidents"],["Escaladări evitate (%)","escalationPct"],["Cost escaladare (lei)","escalation"],["Buget premii / zi (lei)","rewards"],["Zile în sezon","days"]].map(([label,key])=><label key={key} className="text-[9px] text-muted">{label}<input type="number" value={roi[key as keyof typeof roi]} onChange={e=>setRoi(x=>({...x,[key]:+e.target.value}))} className="mt-1 w-full rounded border border-line bg-surface-2 p-2 font-mono text-sm text-ink"/></label>)}</div><div className={`display mt-4 text-6xl ${saving<0?"text-crit":"text-neon"}`}><CountUp value={saving} format="lei"/> / SEZON</div><p className="mt-1 font-mono text-[10px] text-muted">beneficiu/zi {Math.round(benefitDay).toLocaleString("ro-RO")} lei · cost/zi {roi.rewards} lei · × {roi.days} zile</p><p className="mt-2 text-[10px] text-warn">Ipoteză — se validează în pilot (NIBIRU). Nu promitem cifre.</p></Card><Card className="col-span-4"><Eyebrow>Noaptea în cifre</Eyebrow><h2 className="h-section mt-1">Închidem bucla</h2>{report?<div className="mt-4 grid grid-cols-2 gap-4">{[["Raportări",report.totals.reports],["Validate",report.totals.validatedReports],["Întrebări",report.totals.questionsSent],["Bucle închise",report.totals.loopsClosed]].map(([label,value])=><div key={label}><div className="font-mono text-2xl"><CountUp value={Number(value)}/></div><Eyebrow>{label}</Eyebrow></div>)}</div>:<p className="mt-4 text-xs text-muted">Se încarcă raportul...</p>}<p className="mt-4 border-t border-line pt-3 text-xs leading-5 text-ink-2">{report?.narrative}</p></Card></div>
- </div>
+
+export function Report({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
+  const [r, setR] = useState<PostEventReport | null>(null);
+  const [roi, setRoi] = useState({ hourly: 80, staff: 3, saved: 9, incidents: 25, escalationPct: 30, escalation: 250, rewards: 150, days: 70 });
+  useEffect(() => { pulse.report().then(setR).catch(() => {}); }, []);
+  const report = r;
+  const benefitDay = roi.incidents * (roi.saved / 60) * roi.hourly * roi.staff + roi.incidents * (roi.escalationPct / 100) * roi.escalation;
+  const saving = Math.round((benefitDay - roi.rewards) * roi.days);
+  const zoneRows = useMemo(() => buildZoneRows(pulse.history, report), [pulse.history, report]);
+  const peak = report?.topProblems.slice(0, 10) ?? [];
+
+  return (
+    <div className="space-y-4 print:text-black">
+      <header className="flex items-end justify-between">
+        <div className="flex items-baseline gap-3">
+          <h1 className="display text-[32px] leading-none">Raport post-eveniment · Ziua 2</h1>
+          <span className="font-mono text-xs text-muted">analiză operațională</span>
+        </div>
+        <Btn onClick={() => window.print()}><Download size={15} />Exportă / Printează</Btn>
+      </header>
+
+      <div className="grid grid-cols-12 gap-4">
+        <Card className="col-span-8">
+          <div className="flex items-end justify-between">
+            <h2 className="h-section">Presiune pe zone · live istoric</h2>
+            <div className="flex gap-3">
+              {ZONES.map((z, i) => (
+                <span key={z.id} className="flex items-center gap-1.5 text-[11px] text-muted">
+                  <i className="h-2 w-2 rounded-full" style={{ background: colors[i % colors.length] }} />
+                  {z.name.ro}
+                </span>
+              ))}
+            </div>
+          </div>
+          <div className="mt-3 h-[285px]"><ZonePressureChart rows={zoneRows} /></div>
+          <div className="mt-1.5 text-[10.5px] text-muted">Așteptarea maximă dintre punctele fiecărei zone, în minute · liniile verticale marchează finalul seturilor.</div>
+        </Card>
+
+        <Card className="col-span-4">
+          <div className="flex items-baseline justify-between">
+            <h2 className="h-section">Puncte sub presiune</h2>
+            <span className="font-mono text-[10.5px] text-muted">top 10 vârf</span>
+          </div>
+          <div className="mt-3 h-[300px]">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={peak} layout="vertical" margin={{ left: 2, right: 12, top: 2, bottom: 0 }}>
+                <CartesianGrid {...chartTheme.grid} />
+                <XAxis type="number" tick={chartTheme.tick} unit="m" />
+                <YAxis type="category" dataKey="facilityId" width={112} interval={0} tickFormatter={facilityName} tick={chartTheme.tick} />
+                <Tooltip contentStyle={chartTheme.tooltip.contentStyle} formatter={(v) => `${v} min`} />
+                <Bar dataKey="peakWaitMin" name="Vârf" radius={[0, 4, 4, 0]}>
+                  {peak.map((p) => <Cell key={p.facilityId} fill={calmTone(p.peakWaitMin)} />)}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+          {report && <p className="mt-1.5 text-[10.5px] text-muted">Minut critic calculat pentru fiecare punct · date din raportul de final.</p>}
+        </Card>
+      </div>
+
+      <Card>
+        <div className="flex items-end justify-between">
+          <div className="flex items-baseline gap-2.5">
+            <h2 className="h-section">Hartă de căldură în timp</h2>
+            <span className="font-mono text-[10.5px] text-muted">{report?.bucketMin ?? 15} min / coloană</span>
+          </div>
+          <div className="flex gap-3 font-mono text-[10px]">
+            <span className="text-neon">Mică</span>
+            <span className="text-warn">Medie</span>
+            <span className="text-crit">Mare</span>
+          </div>
+        </div>
+        {report ? <HeatMatrix heat={report.heat} bucketMin={report.bucketMin} /> : <div className="mt-4 h-40 animate-pulse rounded bg-surface-2" />}
+      </Card>
+
+      <div className="grid grid-cols-12 gap-4">
+        <Card className="col-span-8">
+          <div className="flex items-baseline justify-between">
+            <h2 className="h-section">ROI estimat</h2>
+            <span className="font-mono text-[10.5px] text-muted">ipoteze editabile</span>
+          </div>
+          <div className="mt-3 grid grid-cols-4 gap-3">
+            {[
+              ["Cost personal / oră (lei)", "hourly"],
+              ["Personal / incident", "staff"],
+              ["Minute economisite", "saved"],
+              ["Incidente / zi", "incidents"],
+              ["Escaladări evitate (%)", "escalationPct"],
+              ["Cost escaladare (lei)", "escalation"],
+              ["Buget premii / zi (lei)", "rewards"],
+              ["Zile în sezon", "days"],
+            ].map(([label, key]) => (
+              <label key={key} className="text-[11px] text-muted">
+                {label}
+                <input
+                  type="number"
+                  value={roi[key as keyof typeof roi]}
+                  onChange={(e) => setRoi((x) => ({ ...x, [key]: +e.target.value }))}
+                  className="mt-1 w-full rounded border border-line bg-surface-2 p-2 font-mono text-sm text-ink"
+                />
+              </label>
+            ))}
+          </div>
+          <div className={`display mt-4 text-6xl ${saving < 0 ? "text-crit" : "text-neon"}`}>
+            <CountUp value={saving} format="lei" /> / SEZON
+          </div>
+          <p className="mt-1 font-mono text-[11px] text-muted">
+            beneficiu/zi {Math.round(benefitDay).toLocaleString("ro-RO")} lei · cost/zi {roi.rewards} lei · × {roi.days} zile
+          </p>
+          <p className="mt-2 text-[11px] text-warn">Ipoteză — se validează în pilot (NIBIRU). Nu promitem cifre.</p>
+        </Card>
+
+        <Card className="col-span-4">
+          <h2 className="h-section">Închidem bucla</h2>
+          {report ? (
+            <div className="mt-4 grid grid-cols-2 gap-4">
+              {[
+                ["Raportări", report.totals.reports],
+                ["Validate", report.totals.validatedReports],
+                ["Întrebări", report.totals.questionsSent],
+                ["Bucle închise", report.totals.loopsClosed],
+              ].map(([label, value]) => (
+                <div key={label}>
+                  <div className="font-mono text-2xl font-semibold tabular-nums"><CountUp value={Number(value)} /></div>
+                  <Eyebrow>{label}</Eyebrow>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="mt-4 text-xs text-muted">Se încarcă raportul...</p>
+          )}
+          <p className="mt-4 border-t border-line pt-3 text-xs leading-5 text-ink-2">{report?.narrative}</p>
+        </Card>
+      </div>
+    </div>
+  );
 }

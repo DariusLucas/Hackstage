@@ -9,6 +9,39 @@ import type { PublicPulse } from "@/lib/usePublicPulse";
 import { t } from "./i18n";
 
 const palette = ["var(--color-surface-2)", "var(--color-navy-2)"];
+
+const RO_SHORT_LABELS: Record<string, string> = {
+  fast_lane: "Fast Lane",
+  nibiru: "NIBIRU",
+  disc5: "Reducere 5%",
+  drink: "Băutură −50%",
+  stickers: "Sticker pack",
+  badge: "Badge Legendă",
+};
+
+function wheelSliceLabel(id: string, text: string, lang: Lang): string {
+  if (lang === "ro" && RO_SHORT_LABELS[id]) return RO_SHORT_LABELS[id];
+  if (text.length <= 14) return text;
+  const cut = text.slice(0, 14);
+  const space = cut.lastIndexOf(" ");
+  return (space > 4 ? cut.slice(0, space) : cut.trimEnd()) + "…";
+}
+
+function polar(cx: number, cy: number, r: number, deg: number): readonly [number, number] {
+  const rad = (deg - 90) * Math.PI / 180;
+  return [cx + r * Math.cos(rad), cy + r * Math.sin(rad)];
+}
+
+function wedgePath(cx: number, cy: number, r: number, a0Deg: number, a1Deg: number): string {
+  const span = a1Deg - a0Deg;
+  if (span >= 359.99) {
+    return `M ${cx} ${cy - r} A ${r} ${r} 0 1 1 ${cx} ${cy + r} A ${r} ${r} 0 1 1 ${cx} ${cy - r} Z`;
+  }
+  const [x0, y0] = polar(cx, cy, r, a0Deg);
+  const [x1, y1] = polar(cx, cy, r, a1Deg);
+  return `M ${cx} ${cy} L ${x0} ${y0} A ${r} ${r} 0 ${span > 180 ? 1 : 0} 1 ${x1} ${y1} Z`;
+}
+
 export default function Wheel({lang,pulse,onOdds}:{lang:Lang;pulse:PublicPulse;onOdds:()=>void}) {
   const reduce=useReducedMotion();
   const [rotation,setRotation]=useState(0);
@@ -16,11 +49,20 @@ export default function Wheel({lang,pulse,onOdds}:{lang:Lang;pulse:PublicPulse;o
   const [result,setResult]=useState<{prize:Prize;spin:SpinResult}|null>(null);
   const [notice,setNotice]=useState("");
   const prizes=pulse.state?.wheelOdds?.filter(p=>p.available).map(p=>({id:p.prizeId,name:p.name,pct:p.pct})) ?? [];
-  const slices=useMemo(()=>{let offset=0;const total=prizes.reduce((sum,p)=>sum+p.pct,0)||1;return prizes.map((p,i)=>{
-    const span=360*p.pct/total;const a0=(-90+offset)*Math.PI/180;const a1=(-90+offset+span)*Math.PI/180;const centerOffset=offset+span/2;offset+=span;const cx=150,cy=150,r=142;
-    const pts=`${cx},${cy} ${cx+r*Math.cos(a0)},${cy+r*Math.sin(a0)} ${cx+r*Math.cos(a1)},${cy+r*Math.sin(a1)}`;
-    const mid=(a0+a1)/2;return {p,i,pts,lx:cx+84*Math.cos(mid),ly:cy+84*Math.sin(mid),centerOffset};
-  });},[prizes]);
+  const slices=useMemo(()=>{
+    let offset=0;
+    const total=prizes.reduce((sum,p)=>sum+p.pct,0)||1;
+    const cx=150,cy=150,r=140;
+    return prizes.map((p,i)=>{
+      const span=360*p.pct/total;
+      const a0=offset, a1=offset+span;
+      const centerOffset=offset+span/2;
+      offset=a1;
+      const d=wedgePath(cx,cy,r,a0,a1);
+      const flip=centerOffset>180;
+      return {p,i,d,span,centerOffset,flip};
+    });
+  },[prizes]);
   const spin=async()=>{
     if(busy)return;setBusy(true);setNotice("");
     const response=await pulse.spin();
@@ -43,8 +85,14 @@ export default function Wheel({lang,pulse,onOdds}:{lang:Lang;pulse:PublicPulse;o
     <h1 className="display mt-5 py-1 text-center text-4xl" style={{lineHeight:1.25}}>{t(lang,"wheelTitle")}</h1><p className="mx-auto mt-2 max-w-xs text-center text-sm text-muted">{t(lang,"everySpin")}</p>
     <div className="relative mx-auto mt-7 w-full max-w-[320px]">
       <div className="absolute left-1/2 top-[-7px] z-10 -translate-x-1/2"><svg width="32" height="34" viewBox="0 0 32 34"><path d="M16 34 1 1h30z" fill="var(--color-neon)" stroke="var(--color-bg)" strokeWidth="2"/></svg></div>
-      <motion.svg viewBox="0 0 300 300" className="w-full drop-shadow-[var(--glow-neon)]" animate={{rotate:rotation}} transition={reduce?{duration:.05}:{duration:4.2,ease:[.12,.75,.1,1]}}>
-        {slices.map(({p,i,pts,lx,ly,centerOffset})=><g key={p.id}><polygon points={pts} fill={palette[i%2]} stroke="var(--color-neon)" strokeOpacity=".55" strokeWidth="1.5"/><text x={lx} y={ly} fill="var(--color-ink)" fontSize="9" fontWeight="800" textAnchor="middle" dominantBaseline="middle" transform={`rotate(${centerOffset} ${lx} ${ly})`}>{p.name[lang].toUpperCase().slice(0,18)}</text></g>)}<circle cx="150" cy="150" r="24" fill="var(--color-neon)"/><text x="150" y="154" textAnchor="middle" fontSize="10" fontWeight="900" fill="var(--color-on-neon)">PULSE</text>
+      <motion.svg viewBox="0 0 300 300" className="w-full" animate={{rotate:rotation}} transition={reduce?{duration:.05}:{duration:4.2,ease:[.12,.75,.1,1]}}>
+        <circle cx="150" cy="150" r="144" fill="var(--color-bg-deep)" stroke="var(--color-line-strong)" strokeWidth="2"/>
+        {slices.map(({p,i,d,span,centerOffset,flip})=><g key={p.id}>
+          <path d={d} fill={palette[i%2]} stroke="var(--color-neon)" strokeOpacity=".45" strokeWidth="1.25"/>
+          {span>=16&&<text x={flip?24:276} y={150} dy={3.5} fill="var(--color-ink)" fontSize="9.5" fontWeight="700" textAnchor={flip?"start":"end"} transform={`rotate(${flip?centerOffset+90:centerOffset-90},150,150)`}>{wheelSliceLabel(p.id,p.name[lang],lang)}</text>}
+        </g>)}
+        <circle cx="150" cy="150" r="24" fill="var(--color-neon)" stroke="var(--color-bg)" strokeWidth="2"/>
+        <text x="150" y="154" textAnchor="middle" fontSize="10" fontWeight="900" fill="var(--color-on-neon)">PULSE</text>
       </motion.svg>
     </div>
     <div className="mt-auto pt-6">

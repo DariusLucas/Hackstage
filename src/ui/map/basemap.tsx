@@ -39,8 +39,10 @@ function scatter(seed: number, line: [number, number][], spacing: number, jitter
 const pts = (p: [number, number][]) => p.map(([x, y]) => `${x},${y}`).join(" ");
 
 const SITE: [number, number][] = [[790, 250], [850, 214], [960, 204], [1050, 214], [1200, 262], [1300, 284], [1450, 270], [1600, 262], [1700, 268], [1790, 292], [1842, 332], [1848, 480], [1836, 565], [1812, 660], [1795, 760], [1802, 860], [1812, 960], [1790, 1000], [1500, 1006], [1200, 996], [1000, 1002], [840, 996], [796, 960], [788, 600]];
-const SAND_EDGE = "M1856 0 C1880 200 1846 420 1878 620 C1900 780 1872 900 1890 1050";
-const SEA_EDGE = "M1902 0 C1926 200 1892 420 1922 620 C1944 780 1914 900 1934 1050";
+/** The world keeps going past the official frame (sea, roads, fields), so panning or tilting never shows a hard edge. */
+const PAD = 1600;
+const SAND_EDGE = `M1856 ${-PAD} L1856 0 C1880 200 1846 420 1878 620 C1900 780 1872 900 1890 1050 L1890 ${1050 + PAD}`;
+const SEA_EDGE = `M1902 ${-PAD} L1902 0 C1926 200 1892 420 1922 620 C1944 780 1914 900 1934 1050 L1934 ${1050 + PAD}`;
 /** Soft edge: a stack of translucent round-joined strokes that fades a shape's colour out over `width` units. */
 function feather(d: string, color: string, width: number, steps = 14) {
   return <g fill="none" stroke={color} strokeLinejoin="round" strokeLinecap="round" pointerEvents="none">
@@ -62,12 +64,12 @@ export const BaseMap = memo(function BaseMap({ venue }: { venue: VenueId }) {
     <text x={x} y={y} fontSize={size} fontWeight={600} letterSpacing={size / 8} fill={fill} textAnchor="middle" transform={rotate ? `rotate(${rotate} ${x} ${y})` : undefined} style={{ userSelect: "none" }}>{text}</text>;
   return <g aria-hidden="true">
     <defs>
-      <radialGradient id={`night-${venue}`} cx="62%" cy="52%" r="62%"><stop offset="0" stopColor="#000" stopOpacity={0}/><stop offset=".7" stopColor="#000" stopOpacity={c.night * .6}/><stop offset="1" stopColor="#000" stopOpacity={c.night * 1.6}/></radialGradient>
+      <radialGradient id={`night-${venue}`} gradientUnits="userSpaceOnUse" cx={1240} cy={546} r={1300} spreadMethod="pad"><stop offset="0" stopColor="#000" stopOpacity={0}/><stop offset=".7" stopColor="#000" stopOpacity={c.night * .6}/><stop offset="1" stopColor="#000" stopOpacity={c.night * 1.6}/></radialGradient>
       <pattern id={`checker-${venue}`} width="16" height="16" patternUnits="userSpaceOnUse"><rect width="16" height="16" fill={c.buildingDark}/><rect width="8" height="8" fill={c.building}/><rect x="8" y="8" width="8" height="8" fill={c.building}/></pattern>
     </defs>
-    <rect x={0} y={0} width={MAP_W} height={MAP_H} fill={c.outside}/>
+    <rect x={-PAD} y={-PAD} width={MAP_W + 2 * PAD} height={MAP_H + 2 * PAD} fill={c.outside}/>
     {/* DN39, parking, heliport, bus station */}
-    <rect x={38} y={0} width={26} height={MAP_H} fill={c.road}/>
+    <rect x={38} y={-PAD} width={26} height={MAP_H + 2 * PAD} fill={c.road}/>
     {label(56, 520, "DN 39", 18, -90, c.textSoft)}
     <path d="M90 20 H660 V110 H560 V250 H90 Z" fill={c.road} opacity={.9}/>
     {Array.from({ length: 18 }, (_, i) => <rect key={`car${i}`} x={110 + (i % 9) * 52} y={i < 9 ? 34 : 160} width={22} height={34} rx={5} fill={bp ? "#0e0e0e" : "#f19ccd"} stroke={bp ? "#39ff14" : c.accent2} strokeWidth={2}/>)}
@@ -75,15 +77,15 @@ export const BaseMap = memo(function BaseMap({ venue }: { venue: VenueId }) {
     {[0, 1, 2].map((i) => <rect key={`bus${i}`} x={600 + i * 30} y={150 + i * 12} width={18} height={60} rx={4} transform={`rotate(35 ${609 + i * 30} ${180 + i * 12})`} fill={bp ? "#111" : "#f5b3d7"} stroke={bp ? "#39ff14" : c.accent2} strokeWidth={2}/>)}
     {label(200, 140, "PARCARE", 24)}{label(420, 245, "HELIPORT", 22)}{label(560, 135, "STAȚIE AUTOBUZ", 20)}
     {/* railway */}
-    <rect x={728} y={0} width={34} height={MAP_H} fill={c.sand}/>
+    <rect x={728} y={-PAD} width={34} height={MAP_H + 2 * PAD} fill={c.sand}/>
     <line x1={738} y1={0} x2={738} y2={MAP_H} stroke="#8a7b62" strokeWidth={3}/><line x1={752} y1={0} x2={752} y2={MAP_H} stroke="#8a7b62" strokeWidth={3}/>
-    {Array.from({ length: 70 }, (_, i) => <line key={`tie${i}`} x1={733} x2={757} y1={i * 15} y2={i * 15} stroke="#8a7b62" strokeWidth={2} opacity={.6}/>)}
+    {Array.from({ length: Math.ceil((MAP_H + 2 * PAD) / 15) }, (_, i) => <line key={`tie${i}`} x1={733} x2={757} y1={i * 15 - PAD} y2={i * 15 - PAD} stroke="#8a7b62" strokeWidth={2} opacity={.6}/>)}
     {label(706, 660, "CALEA FERATĂ COSTINEȘTI – CONSTANȚA", 20, -90)}
     <rect x={540} y={985} width={160} height={65} rx={30} fill={c.outside} stroke={c.textSoft} strokeOpacity={.2}/>{label(620, 1025, "GARA COSTINEȘTI", 20)}
     {/* sea and beach, with feathered shorelines so land, sand and water fade into each other */}
-    <path d={`${SAND_EDGE} L2000 1050 L2000 0 Z`} fill={c.sand}/>
+    <path d={`${SAND_EDGE} L${MAP_W + PAD} ${MAP_H + PAD} L${MAP_W + PAD} ${-PAD} Z`} fill={c.sand}/>
     {feather(SAND_EDGE, c.sand, 70)}
-    <path d={`${SEA_EDGE} L2000 1050 L2000 0 Z`} fill={c.sea}/>
+    <path d={`${SEA_EDGE} L${MAP_W + PAD} ${MAP_H + PAD} L${MAP_W + PAD} ${-PAD} Z`} fill={c.sea}/>
     {feather(SEA_EDGE, c.sea, 46)}
     {label(1960, 640, "MAREA NEAGRĂ", 20, -90, bp ? "#cfe6ff" : "#1d4e6d")}
     {/* festival ground */}
@@ -173,6 +175,6 @@ export const BaseMap = memo(function BaseMap({ venue }: { venue: VenueId }) {
     {label(1790, 640, "STR. EMIL COSTINESCU", 17, -90, c.textSoft)}
     {label(1590, 1030, "STR. HENRI COANDĂ", 18, 0, c.textSoft)}
     {label(1225, 1030, "COSTINEȘTI", 22, 0, c.textSoft)}
-    {c.night > 0 && <rect x={0} y={0} width={MAP_W} height={MAP_H} fill={`url(#night-${venue})`} pointerEvents="none"/>}
+    {c.night > 0 && <rect x={-PAD} y={-PAD} width={MAP_W + 2 * PAD} height={MAP_H + 2 * PAD} fill={`url(#night-${venue})`} pointerEvents="none"/>}
   </g>;
 });

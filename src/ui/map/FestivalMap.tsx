@@ -192,7 +192,7 @@ export function FestivalMap({ facilities, selected, onPick, lang = "ro", variant
   const chipOn = dark ? "border-[#39ff14] bg-[#39ff14] text-black" : "border-[#e5007e] bg-[#e5007e] text-white";
   const layout = VENUES[venue];
 
-  return <div className={`relative h-full w-full overflow-hidden rounded-md ${className ?? ""}`} style={{ background: palette.outside }}>
+  return <div className={`relative h-full w-full overflow-hidden rounded-md ${className ?? ""}`} style={{ background: palette.night ? `linear-gradient(rgba(0,0,0,${palette.night * 1.6}), rgba(0,0,0,${palette.night * 1.6})), ${palette.outside}` : palette.outside }}>
     <div ref={host} className="absolute inset-0 touch-none select-none" style={{ perspective: tilt ? 1400 : undefined, cursor: "grab" }}
       onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp} onClick={() => { if (info) closeInfo(); }}>
       <div className="absolute inset-0 transition-transform duration-500" style={{ transform: tilt ? "rotateX(18deg) scale(1.09) translateY(-2%)" : "none", transformOrigin: "50% 60%" }}>

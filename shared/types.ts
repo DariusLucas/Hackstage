@@ -10,10 +10,14 @@ export type Lang = "ro" | "en" | "bg" | "hu";
 export const LANGS: Lang[] = ["ro", "en", "bg", "hu"];
 export type L10n = Record<Lang, string>;
 
-export type TicketType = "GA" | "VIP" | "GOLDEN" | "CAMPING";
-export const TICKETS: TicketType[] = ["GA", "VIP", "GOLDEN", "CAMPING"];
+/** Real Beach, Please! 2027 ticket types (iaBilet listing) plus camping. */
+export type TicketType = "GA" | "GA_PLUS" | "GOLDEN" | "VIP" | "UVIP" | "UVIP_GOLDEN" | "CAMPING";
+export const TICKETS = ["GA", "GA_PLUS", "GOLDEN", "VIP", "UVIP", "UVIP_GOLDEN", "CAMPING"] as const satisfies readonly TicketType[];
 
-export type FacilityKind = "gate" | "toilet" | "bar" | "food";
+/** The two real layouts of the same grounds in Costinești: festival days vs the NIBIRU resort season. */
+export type VenueId = "beach_please" | "nibiru";
+
+export type FacilityKind = "gate" | "toilet" | "bar" | "food" | "shop" | "topup";
 /** One-tap answer: Mică / Medie / Mare  (Small / Medium / Large) */
 export type QueueLevel = "S" | "M" | "L";
 
@@ -22,7 +26,7 @@ export type QueueLevel = "S" | "M" | "L";
 export interface Zone {
   id: string;
   name: L10n;
-  /** rect in map coords (viewBox 0 0 1000 640) */
+  /** bounding rect in map coords (viewBox 0 0 2000 1050, the official NIBIRU 2026 map frame) */
   rect: { x: number; y: number; w: number; h: number };
 }
 
@@ -39,6 +43,10 @@ export interface Facility {
   serviceRatePerServer: number;  // people per festival minute per server
   hasPassiveSensor: boolean;     // gate counters / POS tx rate -> high passive confidence
   ticketsAllowed?: TicketType[]; // e.g. Golden Circle gate
+  /** Letter or number on the official map legend, when it has one. */
+  code?: string;
+  /** true when servers / service rate are our estimate (organisers do not publish them). */
+  estimated?: boolean;
 }
 
 export interface Stage {
@@ -48,14 +56,30 @@ export interface Stage {
   y: number;
   capacity: number;
   zoneId: string;
+  /** Letter on the official map legend. */
+  code?: string;
 }
 
-export interface Landmark {
+/** Map categories used by the filter chips. */
+export type PoiCategory =
+  | "stage" | "music" | "entrance" | "vip" | "toilet" | "bar" | "food" | "cafe" | "shop"
+  | "medical" | "info" | "money" | "locker" | "deposit" | "experience" | "sport"
+  | "fashion" | "partner" | "camping" | "transport" | "safety";
+
+/** A static point of interest from the official map legend (no live queue). */
+export interface Poi {
   id: string;
-  label: L10n;
+  category: PoiCategory;
+  /** Real name as printed on the official map (brand names are not translated). */
+  name: string;
+  /** Optional translated name, for generic places (hospital, parking...). */
+  label?: L10n;
   x: number;
   y: number;
-  icon: "store" | "skate" | "wheel" | "info" | "medic";
+  code?: string;
+  /** Extra detail shown when tapped, e.g. the shops of Fashion Street. */
+  detail?: string;
+  ticketsAllowed?: TicketType[];
 }
 
 export interface LineupSlot {
@@ -286,6 +310,8 @@ export interface FeedItem {
 }
 
 export interface WorldSnapshot {
+  /** Which real layout the world runs on. */
+  venueId?: VenueId;
   clock: { t: number; speed: number; paused: boolean };
   feed: "live" | "sim";          // "sim" = Wi-Fi down / no server -> local simulated feed
   facilities: FacilityState[];
@@ -320,6 +346,7 @@ export interface SeriesSample {
 
 /** Light payload for phones (server -> public, on change, max 2 Hz) */
 export interface PublicState {
+  venueId?: VenueId;
   clock: { t: number };
   facilities: Pick<FacilityState, "id" | "waitMin" | "status" | "trend">[];
   nextWave?: WorldSnapshot["nextWave"];
@@ -358,6 +385,7 @@ export interface ClientToServer {
   "ops:wheel:update": (p: Partial<Pick<WheelConfig, "dailyBudgetLei" | "spinsPerDayCap" | "enabled">> & { prizes?: Pick<Prize, "id" | "weight" | "stock" | "unitCostLei" | "dailyCap">[] }) => void;
   "ops:ab:run": (p: { kind: FacilityKind }) => void;
   "ops:demo": (a: DemoAction) => void;
+  "ops:venue": (p: { venueId: VenueId }) => void; // switch the live layout (resets the world)
 }
 
 export interface ServerToClient {

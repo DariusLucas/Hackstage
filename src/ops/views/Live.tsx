@@ -5,7 +5,7 @@ import { Activity, AlertTriangle, ArrowDownRight, ArrowUpRight, BadgeCheck, Beer
 import { QRCodeSVG } from "qrcode.react";
 import { CartesianGrid, Cell, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis, ComposedChart, Area, ReferenceLine, ReferenceArea, usePlotArea } from "recharts";
 import { formatClock } from "@shared/time";
-import { FACILITIES, LANDMARKS, LINEUP, MAP_H, MAP_W, SEA_Y, STAGES, ZONES } from "@shared/venue";
+import { FACILITIES, LINEUP, MAP_H, MAP_W, STAGES, ZONES } from "@shared/venue";
 import type { DemoAction, FacilityState, IncidentCluster, PlanBScenario, TicketType } from "@shared/types";
 import { Logo, PulseMark } from "@/ui/Logo";
 import { createMockWorld, demoReport } from "../dev/mock";

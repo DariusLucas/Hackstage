@@ -12,7 +12,7 @@ export function candidateFacilities(slot: LineupSlot, facilities: Facility[]) {
   const stage = STAGES.find(s => s.id === slot.stageId);
   if (!stage) return [];
   const ranked = (kind: Facility["kind"], count: number) => facilities
-    .filter(f => f.kind === kind)
+    .filter(f => f.kind === kind && !f.ticketsAllowed)
     .map(f => ({ facility: f, distance: Math.hypot(stage.x-f.x, stage.y-f.y) }))
     .sort((a,b) => a.distance-b.distance).slice(0,count).map(x => x.facility);
   return [...ranked("toilet",2), ...ranked("bar",1)];

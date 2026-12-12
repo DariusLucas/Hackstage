@@ -1,3 +1,4 @@
+import { LINEUP } from "@shared/venue";
 import { useCallback, useEffect, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Activity, Pause, Play, WifiOff, X } from "lucide-react";
@@ -46,7 +47,7 @@ export function DemoPanel({ pulse, close }: { pulse: ReturnType<typeof useOpsPul
   const reportSeries = useSeries("reportsPerMin", w.stats.reportsPerMin);
   const flatHumans = Array.from({ length: 30 }, (_, i) => ({ minute: Math.floor(w.clock.t) - 30 + i, value: w.stats.humanDevices }));
   const humanSeries = useSeries("humanDevices", w.stats.humanDevices, 60, flatHumans);
-  const artist = w.nextWave?.artist ?? "Lil Dunăre";
+  const artist = w.nextWave?.artist ?? (LINEUP.find(s=>s.id==="m2")?.artist??"");
 
   const run = useCallback((action: DemoAction, label: string) => {
     pulse.demo(action);

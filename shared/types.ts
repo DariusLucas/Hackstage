@@ -400,6 +400,8 @@ export interface WorldSnapshot {
   crowdReports?: import("./engine/crowdReports").OpsReport[];
   /** Same reports grouped per place and kind, most people first. */
   crowdGroups?: import("./engine/crowdReports").ReportGroup[];
+  /** every report this evening for the Raport (no device ids) */
+  raportReports?: import("./engine/raportStats").RaportReportRow[];
   /** Last 120 fest-min, one sample per fest-min (oldest first). Seeds ops charts/sparklines. */
   series?: SeriesSample[];
 }

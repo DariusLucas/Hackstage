@@ -235,3 +235,21 @@ body {
     transition-duration: 0.001ms !important;
   }
 }
+
+/* Raport print / PDF (Printează / PDF): only the Raport page, on white, so it can be handed to a sponsor. */
+@media print {
+  @page { size: A4 landscape; margin: 10mm; }
+  :root, :root[data-venue] {
+    --color-bg: #ffffff; --color-surface: #ffffff; --color-surface-2: #f2f3f7; --color-surface-3: #e7e9f0;
+    --color-ink: #0b1020; --color-ink-2: #39405a; --color-muted: #5c647f;
+    --color-line: rgb(20 30 60 / 0.14); --color-line-strong: rgb(20 30 60 / 0.24);
+  }
+  :root { --color-neon: #1f9d2b; --color-on-neon: #ffffff; }
+  :root[data-venue="nibiru"] { --color-neon: #d63d8c; --color-on-neon: #ffffff; }
+  html, body { background: #fff !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body * { visibility: hidden; }
+  .raport-print, .raport-print * { visibility: visible; }
+  .raport-print { position: absolute; inset: 0 auto auto 0; width: 100%; max-width: none; }
+  .raport-noprint { display: none !important; }
+  .raport-card { background: #fff !important; box-shadow: none !important; backdrop-filter: none !important; break-inside: avoid; }
+}

@@ -6,8 +6,8 @@ import { FACILITIES, VENUE_ID, VENUE_IDS, setVenue } from "../shared/venue";
 import { copy } from "../shared/i18n";
 import { createWorld } from "../shared/engine"
 import { alternativeFor, eventEntries, placeById, readAll, validateEntry, type ManualEntry } from "../shared/engine/manual"
-import { loadManual, saveManual } from "./manual"
-import { COOLDOWN_SEC, REPORT_KINDS, SAME_PLACE_MIN, aggregate, kindOfLevel, reviewGroup, addReport, bandForWait, canReport, createCrowdReports, evaluate, isQueueKind, KIND_MINUTES, myReports, opsReports, review, withReports, type PlaceEstimate, type QueueKind } from "../shared/engine/crowdReports"
+import { loadCrowd, loadManual, saveCrowd, saveManual } from "./manual"
+import { COOLDOWN_SEC, REPORT_KINDS, SAME_PLACE_MIN, aggregate, kindOfLevel, reviewGroup, addReport, bandForWait, canReport, createCrowdReports, evaluate, isQueueKind, KIND_MINUTES, myReports, opsReports, raportRows, review, withReports, type PlaceEstimate, type QueueKind } from "../shared/engine/crowdReports"
 import { STAGE_PREFIX } from "../shared/engine/manual"
 import { randomUUID } from "node:crypto";
 import { runAb } from "../shared/engine/ab";
@@ -25,7 +25,7 @@ const schemas={"profile:update":z.object({lang:z.enum(["ro","en","bg","hu"]).opt
 export class PulseHub {
  manual=loadManual();
  /** Waze-style reports (participants and staff), kept in memory. */
- crowd=createCrowdReports();private lastCrowd=new Map<string,number>();private confirmRound=new Map<string,number>();private askedAbout=new Map<string,number>();
+ crowd=loadCrowd();private lastCrowd=new Map<string,number>();private confirmRound=new Map<string,number>();private askedAbout=new Map<string,number>();
  /** manual mode: where each phone says it is standing, since when (festival min), and pop-ups already sent */
  private here=new Map<string,{placeId:string;since:number;sent?:boolean}>();private sentTo:{to:string;at:number}[]=[];
  world:World=createWorld({demoLenient:process.env.DEMO_LENIENT!=="false",manual:this.manual});private io:Server;private devices=new Map<string,Set<string>>();private lastReport=new Map<string,{at:number;minute:number;count:number}>();assistant:Assistant;private pausedWifi=false;private tickCount=0;
@@ -58,13 +58,13 @@ export class PulseHub {
   socket.on("ops:manual:import",(raw:unknown,ack?:unknown)=>{if(!ops())return;const p=ManualImport.safeParse(raw);if(!p.success){reply(ack,{ok:false});return;}const kept=this.manual.entries.filter(e=>e.venueId!==VENUE_ID);const next:ManualEntry[]=[];for(const raw of p.data.entries){const cap=placeById(raw.placeId)?.cap;const e=cap!==undefined&&raw.max>cap?{...raw,min:Math.min(raw.min,cap),max:cap}:raw;if(validateEntry(e,{now:this.world.t,count:next.length}))continue;next.push({...e,id:randomUUID().slice(0,12),venueId:VENUE_ID});}this.manual.entries=[...kept,...next];if(p.data.units)this.manual.units[VENUE_ID]=p.data.units;changed();reply(ack,{ok:true,count:next.length});});
   socket.on("public:here",(raw:unknown)=>{const id=socket.data.deviceId;if(socket.data.role!=="public"||!id)return;const p=z.object({placeId:z.string().max(100).nullable()}).safeParse(raw);if(!p.success)return;if(!p.data.placeId||!placeById(p.data.placeId))this.here.delete(id);else if(this.here.get(id)?.placeId!==p.data.placeId)this.here.set(id,{placeId:p.data.placeId,since:this.world.t});});
  }
- private broadcast(){this.overlayReports();const snap=this.snap();this.io.to("ops").emit("world",snap);for(const id of this.devices.keys())this.io.to(id).emit("public:state",this.pub(id));}
+ private broadcast(){saveCrowd(this.crowd);this.overlayReports();const snap=this.snap();this.io.to("ops").emit("world",snap);for(const id of this.devices.keys())this.io.to(id).emit("public:state",this.pub(id));}
  /** Snapshot for /ops, with reports; manual places without entered data get the reported estimate. */
- private snap(){const s=this.world.snapshot();return {...s,crowdReports:opsReports(this.crowd,VENUE_ID),crowdGroups:aggregate(this.crowd,VENUE_ID,this.world.t),manual:s.manual?{...s.manual,places:withReports(s.manual.places,this.crowd,this.world.t,VENUE_ID)}:s.manual};}
+ private snap(){const s=this.world.snapshot();return {...s,crowdReports:opsReports(this.crowd,VENUE_ID),crowdGroups:aggregate(this.crowd,VENUE_ID,this.world.t),raportReports:raportRows(this.crowd,VENUE_ID),manual:s.manual?{...s.manual,places:withReports(s.manual.places,this.crowd,this.world.t,VENUE_ID)}:s.manual};}
  private pub(id:string){const s=this.world.publicState(id);return {...s,myReports:myReports(this.crowd,id,VENUE_ID),manual:s.manual?{...s.manual,places:withReports(s.manual.places,this.crowd,this.world.t,VENUE_ID)}:s.manual};}
  /** The app's own view of a place now, used to confirm reports. */
  private estimate(placeId:string,places=this.manual.on?readAll(this.manual,this.world.t):undefined):PlaceEstimate|undefined{if(places){const r=places[placeId];if(!r)return undefined;if(r.measure==="queue"&&r.wait)return {band:bandForWait(r.wait.mid),waitMin:r.wait.mid};return {band:r.status==="ok"?"S":r.status==="busy"?"M":"L"};}if(placeId.startsWith(STAGE_PREFIX))return undefined;const f=this.world.facilities.find(x=>x.id===placeId);return f?{band:bandForWait(f.waitMin),waitMin:f.waitMin}:undefined;}
- private checkReports(){const places=this.manual.on?readAll(this.manual,this.world.t):undefined;const spins=evaluate(this.crowd,this.world.t,VENUE_ID,id=>this.estimate(id,places));for(const [id,n] of Object.entries(spins))this.grantSpins(id,n);}
+ private checkReports(){const places=this.manual.on?readAll(this.manual,this.world.t):undefined;const spins=evaluate(this.crowd,this.world.t,VENUE_ID,id=>this.estimate(id,places));saveCrowd(this.crowd);for(const [id,n] of Object.entries(spins))this.grantSpins(id,n);}
  private grantSpins(deviceId:string,n:number){if(n<=0)return;this.world.addProfile(deviceId).spinsAvailable+=n;for(const sid of this.devices.get(deviceId)??[])this.io.to(sid).emit("crowd:spin",{spins:n});}
  /** Manual mode: places with no entered data take their wait from recent queue reports. */
  private overlayReports(){if(!this.manual.on)return;const places=withReports({},this.crowd,this.world.t,VENUE_ID);for(const st of this.world.facilities){const r=places[st.id];if(!r||!st.noData||!r.wait||!(r.confirmed||(r.reports??0)>=3))continue;st.waitMin=r.wait.mid;st.queue=r.mid;st.status=r.status;st.noData=false;st.confidence=.5;}}

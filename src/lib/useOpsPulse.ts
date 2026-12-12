@@ -35,6 +35,8 @@ export interface OpsPulse {
   crowd: {
     report(placeId: string, kind: ReportKind): Promise<{ ok: boolean; error?: string; waitSec?: number }>;
     review(id: string, ok: boolean): void;
+    /** confirm or dismiss every pending report in one place + kind group */
+    reviewGroup(placeId: string, kind: ReportKind, ok: boolean): void;
   };
 }
 
@@ -122,6 +124,7 @@ export function useOpsPulse(): OpsPulse {
     crowd: {
       report: (placeId, kind) => isSim() ? Promise.resolve({ ok: false, error: "offline" }) : ack<{ ok: boolean; error?: string; waitSec?: number }>("crowd:report", { placeId, kind }, { ok: false, error: "offline" }),
       review: (id, ok) => { if (!isSim()) raw("ops:crowd:review", { id, ok }); },
+      reviewGroup: (placeId, kind, ok) => { if (!isSim()) raw("ops:crowd:reviewGroup", { placeId, kind, ok }); },
     },
     report: async () => { if (isSim()) return sim?.reportSummary() as PostEventReport; const r = await fetch("/api/report"); return await r.json() as PostEventReport; },
   };

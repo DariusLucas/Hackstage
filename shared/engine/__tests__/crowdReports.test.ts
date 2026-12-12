@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addReport, aggregate, agrees, canReport, createCrowdReports, evaluate, myReports, review, withReports, type PlaceEstimate } from "../crowdReports";
+import { addReport, aggregate, agrees, reviewGroup, canReport, createCrowdReports, evaluate, myReports, review, withReports, type PlaceEstimate } from "../crowdReports";
 import { FACILITIES, VENUE_ID } from "../../venue";
 
 const place = FACILITIES.find((f) => f.kind === "toilet")!.id;
@@ -33,13 +33,13 @@ describe("crowd reports", () => {
     evaluate(s, 116, VENUE_ID, () => ({ band: "S", waitMin: 1 }));
     expect(r.status).toBe("unconfirmed");
   });
-  it("two different phones reporting the same thing confirm each other; the same phone does not", () => {
+  it("two different phones reporting the same queue confirm each other; the same phone does not", () => {
     const s = createCrowdReports();
-    const a = add(s, "a", place, "broken", 100);
-    const a2 = add(s, "a", place, "broken", 101);
+    const a = add(s, "a", place, "queue_l", 100);
+    const a2 = add(s, "a", place, "queue_l", 101);
     evaluate(s, 101, VENUE_ID, () => undefined);
     expect(a.status).toBe("pending");
-    const b = add(s, "b", place, "broken", 103);
+    const b = add(s, "b", place, "queue_l", 103);
     evaluate(s, 103, VENUE_ID, () => undefined);
     expect([a.status, a2.status, b.status]).toEqual(["confirmed", "confirmed", "confirmed"]);
     expect(b.confirmedBy).toBe("others");
@@ -104,5 +104,21 @@ describe("aggregate", () => {
     expect(g[0]).toMatchObject({ placeId: place, kind: "queue_m", people: 3, viaButton: 1, viaPush: 2 });
     expect(g[1]).toMatchObject({ placeId: other, people: 1 });
     expect(aggregate(s, VENUE_ID, 200)).toEqual([]);
+  });
+});
+
+describe("reviewGroup", () => {
+  it("confirms every pending report of one place and kind at once and pays spins", () => {
+    const s = createCrowdReports();
+    s.confirmed["a"] = 2;
+    const rs = ["a", "b", "c"].map((d) => add(s, d, place, "broken", 100));
+    evaluate(s, 101, VENUE_ID, () => undefined);
+    expect(rs.every((r) => r.status === "pending")).toBe(true); // problems wait for an organizer
+    const keep = add(s, "e", other, "broken", 100);
+    const spins = reviewGroup(s, VENUE_ID, place, "broken", true, 105);
+    expect(rs.every((r) => r.status === "confirmed" && r.confirmedBy === "staff")).toBe(true);
+    expect(keep.status).toBe("pending");
+    expect(spins).toEqual({ a: 1 });
+    expect(aggregate(s, VENUE_ID, 105).find((g) => g.placeId === place)?.pending).toBe(0);
   });
 });

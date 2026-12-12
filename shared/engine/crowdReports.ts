@@ -4,7 +4,7 @@
  *
  * A participant report counts as correct ("confirmed") when, within CONFIRM_WINDOW festival minutes:
  *   - the place's own estimate (organizer data or the simulation) is in the same band (a little slack at the edges), or
- *   - another phone or a staff member reported the same thing at the same place, or
+ *   - (queues) another phone reported the same thing at the same place, or a staff member did (any kind), or
  *   - an organizer pressed "Confirm" on it.
  * Every REPORTS_PER_SPIN confirmed reports unlock one spin of the reward wheel.
  */
@@ -85,7 +85,8 @@ export function addReport(state: CrowdReportState, r: Omit<CrowdReport, "status"
   return report;
 }
 
-const matches = (a: CrowdReport, b: CrowdReport) => a.placeId === b.placeId && a.venueId === b.venueId && a.kind === b.kind && Math.abs(a.t - b.t) <= CONFIRM_WINDOW && b.status !== "dismissed" && b.status !== "unconfirmed" && (b.staff || b.deviceId !== a.deviceId);
+/** Queue reports confirm each other; a problem (closed, broken, crowded, help) needs a staff report or an organizer's check. */
+const matches = (a: CrowdReport, b: CrowdReport) => (b.staff || isQueueKind(a.kind)) && a.placeId === b.placeId && a.venueId === b.venueId && a.kind === b.kind && Math.abs(a.t - b.t) <= CONFIRM_WINDOW && b.status !== "dismissed" && b.status !== "unconfirmed" && (b.staff || b.deviceId !== a.deviceId);
 
 /**
  * Re-checks pending reports. Returns spins newly earned per device.
@@ -187,20 +188,32 @@ export function withReports(places: Record<string, PlaceReading>, state: CrowdRe
  * Ops aggregate: how many different people said the same thing about the same place in the last `windowMin`
  * festival minutes, from the Report button and from push confirmations. Highest count first.
  */
-export interface ReportGroup { placeId: string; kind: ReportKind; people: number; viaButton: number; viaPush: number; staff: number; confirmed: boolean; lastT: number }
+export interface ReportGroup { placeId: string; kind: ReportKind; people: number; viaButton: number; viaPush: number; staff: number; confirmed: boolean; lastT: number; /** phone reports still waiting for a check */ pending: number }
 export function aggregate(state: CrowdReportState, venueId: VenueId, t: number, windowMin = 30): ReportGroup[] {
   const groups = new Map<string, { g: ReportGroup; who: Set<string> }>();
   for (const r of state.reports) {
     if (r.venueId !== venueId || r.status === "dismissed" || t - r.t > windowMin || r.t > t + 1) continue;
     const key = `${r.placeId}|${r.kind}`;
-    const x = groups.get(key) ?? { g: { placeId: r.placeId, kind: r.kind, people: 0, viaButton: 0, viaPush: 0, staff: 0, confirmed: false, lastT: r.t }, who: new Set<string>() };
+    const x = groups.get(key) ?? { g: { placeId: r.placeId, kind: r.kind, people: 0, viaButton: 0, viaPush: 0, staff: 0, confirmed: false, lastT: r.t, pending: 0 }, who: new Set<string>() };
     groups.set(key, x);
     x.g.lastT = Math.max(x.g.lastT, r.t);
     if (r.status === "confirmed") x.g.confirmed = true;
+    if (r.status === "pending" && !r.staff) x.g.pending++;
     if (x.who.has(r.deviceId)) continue;
     x.who.add(r.deviceId);
     x.g.people++;
     if (r.staff) x.g.staff++; else if (r.via === "push") x.g.viaPush++; else x.g.viaButton++;
   }
   return [...groups.values()].map((x) => x.g).sort((a, b) => b.people - a.people || b.lastT - a.lastT);
+}
+
+/** Organizer confirms (or dismisses) every pending report in one group at once. Returns spins earned per device. */
+export function reviewGroup(state: CrowdReportState, venueId: VenueId, placeId: string, kind: ReportKind, ok: boolean, t: number, windowMin = 30): Record<string, number> {
+  const spins: Record<string, number> = {};
+  for (const r of state.reports) {
+    if (r.venueId !== venueId || r.placeId !== placeId || r.kind !== kind || r.status !== "pending" || r.staff || t - r.t > windowMin) continue;
+    const res = review(state, r.id, ok, t);
+    if (res?.spins) spins[res.deviceId] = (spins[res.deviceId] ?? 0) + res.spins;
+  }
+  return spins;
 }

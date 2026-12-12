@@ -71,6 +71,7 @@ const M = {
   noData: L("Fără date încă", "No data yet", "Още няма данни", "Még nincs adat"),
   fromYou: L("Din datele organizatorului", "From the organizer's data", "От данните на организатора", "A szervező adataiból"),
   forecast: L("Estimare după eveniment", "Estimate after an event", "Оценка след събитие", "Becslés esemény után"),
+  fromReports: L("Din raportările oamenilor", "From people's reports", "От сигналите на хората", "Az emberek jelentéseiből"),
   present: L("prezenți", "present", "присъстващи", "jelen"),
 };
 const loc = (lang: Lang) => lang === "en" ? "en-GB" : lang === "bg" ? "bg-BG" : lang === "hu" ? "hu-HU" : "ro-RO";
@@ -84,7 +85,7 @@ export const rangeText = (min: number, max: number, lang: Lang) => tidy(min) ===
 /** Manual data mode: what a tapped place shows, from the organizer's entries only. */
 export function manualCrowd(r: PlaceReading | undefined, lang: Lang, capacity?: number): Crowd {
   if (!r) return { level: 0, fill: 0.02, headline: M.noData[lang], source: M.fromYou[lang] };
-  const source = r.source === "typed" ? M.fromYou[lang] : M.forecast[lang];
+  const source = r.source === "typed" ? M.fromYou[lang] : r.source === "reports" ? M.fromReports[lang] : M.forecast[lang];
   if (r.measure === "crowd") {
     const ratio = capacity ? r.mid / capacity : 0;
     return { level: ratio < .05 ? 0 : ratio < .3 ? 1 : ratio < .6 ? 2 : ratio < .9 ? 3 : 4, fill: Math.min(1, Math.max(.04, ratio)), headline: `${rangeText(r.min, r.max, lang)} ${M.present[lang]}`, trend: r.trend, source };

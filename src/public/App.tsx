@@ -22,6 +22,8 @@ import { getDeviceId, getStoredProfile } from "@/lib/device";
 import { enablePush } from "@/lib/push";
 import type { PlaceReading } from "@shared/engine/manual";
 import { rangeText, waitText } from "@/ui/map/crowd";
+import { ReportButton, ReportSheet } from "@/ui/report/ReportSheet";
+import { manualPlaces } from "@shared/engine/manual";
 
 const levels: QueueLevel[] = ["S", "M", "L"];
 const levelColor = { S: "var(--color-ok)", M: "var(--color-warn)", L: "var(--color-crit)" };
@@ -58,6 +60,7 @@ function PhoneApp({pulse}:{pulse:PublicPulse}) {
   const [cooldowns, setCooldowns] = useState<Record<string, number>>({});
   const [toast, setToast] = useState("");
   const [hereId, setHereId] = useState<string | null>(null);
+  const [reporting, setReporting] = useState(false);
   const [popup, setPopup] = useState<PublicPulse["recommendations"][number] | null>(null);
   const seenPopups = useRef(new Set<string>());
   const previousOutbox = useRef(pulse.outboxCount);
@@ -115,6 +118,15 @@ function PhoneApp({pulse}:{pulse:PublicPulse}) {
   const sortedFacilities = useMemo(() => [...FACILITIES].sort((a, b) => manual ? ((manual.places[b.id]?.wait?.mid ?? -1) - (manual.places[a.id]?.wait?.mid ?? -1)) : (state?.facilities.find((f) => f.id === b.id)?.waitMin ?? 0) - (state?.facilities.find((f) => f.id === a.id)?.waitMin ?? 0)), [state?.facilities, manual]);
   const reports = me?.validatedReports ?? 0;
   const spins = me?.spinsAvailable ?? 0;
+  const lastSpins = useRef(spins);
+  useEffect(() => { if (spins > lastSpins.current && state?.myReports?.confirmed) { setToast(t(lang, "spinReady")); window.setTimeout(() => setToast(""), 2600); } lastSpins.current = spins; }, [spins]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** Report sheet: the place you said you're at, then places in your area, nearest first. */
+  const nearIds = useMemo(() => {
+    const all = manualPlaces(); const here = all.find((p) => p.id === hereId); const zone = here?.zoneId ?? state?.location?.zoneId;
+    const from = here ?? (zone ? all.find((p) => p.zoneId === zone) : undefined);
+    if (!from) return [];
+    return all.filter((p) => p.zoneId === from.zoneId || Math.hypot(p.x - from.x, p.y - from.y) < 120).sort((a, b) => Math.hypot(a.x - from.x, a.y - from.y) - Math.hypot(b.x - from.x, b.y - from.y)).map((p) => p.id);
+  }, [hereId, state?.location?.zoneId, pulse.venueId]); // eslint-disable-line react-hooks/exhaustive-deps
   const next = state?.nextWave;
   const nextSlot = state?.lineup.find((s) => s.id === next?.slotId);
 
@@ -149,7 +161,7 @@ function PhoneApp({pulse}:{pulse:PublicPulse}) {
   const statusLine = ((pulse.feed === "sim" && !previewing) || !pulse.connected || pulse.outboxCount > 0) && <div className={`flex items-center gap-2 text-xs ${!pulse.connected?"text-warn":"text-info"}`}>{pulse.connected?<Activity size={15}/>:<WifiOff size={15}/>} {pulse.outboxCount ? `${pulse.outboxCount} ${t(lang,"queued")}` : !pulse.connected ? t(lang,"offline") : t(lang,"sim")}</div>;
   const pickFacility = (id: string) => { setSelected(id); document.getElementById("pulse-map")?.scrollIntoView({behavior:reduce?"auto":"smooth",block:"start"}); };
 
-  return <div className="relative min-h-dvh overflow-x-clip bg-bg pb-[calc(20px+env(safe-area-inset-bottom))] text-ink">
+  return <div className="relative min-h-dvh overflow-x-clip bg-bg pb-[calc(88px+env(safe-area-inset-bottom))] text-ink">
     <div className="night-haze" aria-hidden/>
     {onWheel ? <div className="relative z-[1]"><div className="px-4 pt-[max(8px,env(safe-area-inset-top))] text-center text-[11px] font-medium text-muted">{t(lang,"strip")}</div><Wheel lang={lang} pulse={pulse} onOdds={() => setSheet("odds")}/></div> : <>
       <TopBar lang={lang} reputation={langCopy.reputation[reputationIndex]} onLanguage={()=>setSheet("language")}/>
@@ -158,7 +170,7 @@ function PhoneApp({pulse}:{pulse:PublicPulse}) {
         {statusLine && <div className="mb-3">{statusLine}</div>}
         {/* Phone: reward, map, queues, inbox in one column. Desktop: everything left, the map sticky on the right. */}
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] lg:gap-x-8">
-          <div className="min-w-0 lg:col-start-1">{manual ? <ManualIntro lang={lang} hereName={hereId ? FACILITIES.find(f=>f.id===hereId)?.name[lang] : undefined} onStop={()=>setHere(null)}/> : <RewardStrip lang={lang} spins={spins} reports={reports}/>}</div>
+          <div className="flex min-w-0 flex-col gap-3 lg:col-start-1">{manual && spins > 0 && <RewardStrip lang={lang} spins={spins} reports={reports}/>}{manual ? <ManualIntro lang={lang} hereName={hereId ? FACILITIES.find(f=>f.id===hereId)?.name[lang] : undefined} onStop={()=>setHere(null)}/> : <RewardStrip lang={lang} spins={spins} reports={reports}/>}</div>
           <section className="panel min-w-0 overflow-hidden rounded-2xl border border-line lg:sticky lg:top-20 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:self-start">
             <div className="flex items-center justify-between px-4 pt-4"><h2 className="text-[17px] font-semibold">{t(lang,"map")}</h2>{previewing ? <span className="text-[11px] font-medium text-info">{t(lang,"preview")}</span> : <span className="flex items-center gap-1.5 text-[11px] font-medium text-neon"><i className="h-1.5 w-1.5 animate-live rounded-full bg-neon"/>live</span>}</div>
             <VenueSwitch pulse={pulse} lang={lang}/>
@@ -200,6 +212,8 @@ function PhoneApp({pulse}:{pulse:PublicPulse}) {
     <AnimatePresence>{sheet&&<Sheet key="sheet" title={sheet==="language"?t(lang,"language"):sheet==="odds"?t(lang,"odds"):sheet==="location"?(me?.consentLocation?t(lang,"locWhat"):t(lang,"locPromptTitle")):t(lang,"myData")} closeLabel={t(lang,"close")} onClose={()=>setSheet(null)}>
       {sheet==="location"?<LocationPrompt lang={lang} sharing={!!me?.consentLocation} onAllow={()=>setLocation(true)} onStop={()=>setLocation(false)} onClose={()=>setSheet(null)}/>:sheet==="language"?<div className="grid grid-cols-2 gap-2">{(Object.entries(langNames) as [Lang,string][]).map(([id,name])=><button key={id} onClick={()=>{setLang(id);pulse.updateProfile({lang:id});setSheet(null);}} className={`min-h-12 rounded-xl border px-3 text-left transition-colors ${lang===id?"border-neon bg-neon/10 text-neon":"border-line bg-surface-2 hover:border-line-strong"}`}>{name}<span className="ml-2 text-[11px] text-muted">{id}</span></button>)}</div>:sheet==="odds"?<><p className="mb-4 text-sm text-ink-2">{t(lang,"everySpin")}</p>{(state?.wheelOdds??[]).map(p=><div key={p.prizeId} className="flex items-center justify-between gap-3 border-b border-line py-3 text-sm"><span>{p.name[lang]}</span><span className="flex items-center gap-2"><span className="h-1 w-16 overflow-hidden rounded-full bg-surface-3"><i className="block h-full rounded-full bg-stage" style={{width:`${Math.min(100,p.pct*2)}%`}}/></span><span className="w-14 text-right font-mono text-muted">{p.pct.toFixed(2)}%</span></span></div>)}<p className="mt-3 text-xs text-muted">Odds reflect currently available prizes.</p></>:<><div className="rounded-xl border border-line bg-surface-2 p-4"><p className="text-[11px] font-semibold text-muted">{t(lang,"pseudonym")}</p><p className="mt-1 break-all font-mono text-sm">{me?.deviceId}</p><p className="mt-4 text-sm">{t(lang,"opsConsent")}: {me?.consentOps?"✓":"—"}</p><p className="mt-1 text-sm">{t(lang,"marketing")}: {me?.consentMarketing?"✓":"—"}</p><p className="mt-1 text-sm">{t(lang,"locData")}: {me?.consentLocation?`✓ ${ZONES.find(z=>z.id===state?.location?.zoneId)?.name[lang]??""}`:"—"}</p></div>{me?.consentLocation&&<button className="mt-3 min-h-12 w-full rounded-xl border border-line-strong text-ink-2 transition-colors hover:text-ink" onClick={()=>setLocation(false)}>{t(lang,"locStop")}</button>}<button className="mt-4 min-h-12 w-full rounded-xl border border-crit text-crit transition-colors hover:bg-crit/10" onClick={()=>{pulse.updateProfile({consentLocation:false});["pulse.deviceId","pulse.profile","pulse.closures","pulse.outbox","pulse.lang"].forEach(key=>localStorage.removeItem(key));window.location.reload();}}>{t(lang,"delete")}</button></>}
     </Sheet>}</AnimatePresence>
+    {!onWheel && <ReportButton lang={lang} onClick={()=>setReporting(true)} className="fixed bottom-[max(18px,calc(env(safe-area-inset-bottom)+10px))] right-4 z-30 h-14 px-5 text-[15px]"/>}
+    <AnimatePresence>{reporting&&<ReportSheet key="report" lang={lang} nearIds={nearIds} mine={state?.myReports} onSend={(placeId,kind)=>pulse.crowdReport(placeId,kind)} onClose={()=>setReporting(false)}/>}</AnimatePresence>
     <AnimatePresence>{popup&&<motion.div key="alt-popup" data-testid="alt-popup" initial={reduce?false:{opacity:0}} animate={{opacity:1}} exit={{opacity:0}} className="fixed inset-0 z-[70] flex items-end justify-center bg-black/60 p-3 pb-[max(16px,env(safe-area-inset-bottom))] backdrop-blur-sm sm:items-center" onClick={()=>setPopup(null)}>
       <motion.article initial={reduce?false:{y:40,scale:.97}} animate={{y:0,scale:1}} transition={{type:"spring",stiffness:380,damping:30}} onClick={(e)=>e.stopPropagation()} className="relative w-full max-w-md overflow-hidden rounded-2xl border border-neon/40 bg-surface p-5 shadow-2xl">
         {!reduce && <BorderBeam size={90} duration={5} colorFrom="var(--color-neon)" colorTo="var(--color-stage)" borderWidth={1.5}/>}

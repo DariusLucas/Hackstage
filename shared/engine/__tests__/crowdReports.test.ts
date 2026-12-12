@@ -1,0 +1,93 @@
+import { describe, expect, it } from "vitest";
+import { addReport, agrees, canReport, createCrowdReports, evaluate, myReports, review, withReports, type PlaceEstimate } from "../crowdReports";
+import { FACILITIES, VENUE_ID } from "../../venue";
+
+const place = FACILITIES.find((f) => f.kind === "toilet")!.id;
+const other = FACILITIES.find((f) => f.kind === "bar")!.id;
+let n = 0;
+const add = (s: ReturnType<typeof createCrowdReports>, deviceId: string, placeId: string, kind: Parameters<typeof addReport>[1]["kind"], t: number, staff = false) => addReport(s, { id: `r${n++}`, venueId: VENUE_ID, deviceId, staff, placeId, kind, t });
+
+describe("crowd reports", () => {
+  it("confirms a queue report when the place's estimate agrees", () => {
+    const s = createCrowdReports();
+    const r = add(s, "a", place, "queue_l", 100);
+    evaluate(s, 100, VENUE_ID, () => ({ band: "L", waitMin: 22 }));
+    expect(r.status).toBe("confirmed");
+    expect(r.confirmedBy).toBe("estimate");
+  });
+  it("stays pending without data, then confirms when data arrives inside the window", () => {
+    const s = createCrowdReports();
+    const r = add(s, "a", place, "queue_m", 100);
+    let est: PlaceEstimate | undefined;
+    evaluate(s, 101, VENUE_ID, () => est);
+    expect(r.status).toBe("pending");
+    est = { band: "M", waitMin: 9 };
+    evaluate(s, 108, VENUE_ID, () => est);
+    expect(r.status).toBe("confirmed");
+  });
+  it("marks a report unconfirmed after the window, and a wrong band does not confirm", () => {
+    const s = createCrowdReports();
+    const r = add(s, "a", place, "queue_l", 100);
+    evaluate(s, 105, VENUE_ID, () => ({ band: "S", waitMin: 1 }));
+    expect(r.status).toBe("pending");
+    evaluate(s, 116, VENUE_ID, () => ({ band: "S", waitMin: 1 }));
+    expect(r.status).toBe("unconfirmed");
+  });
+  it("two different phones reporting the same thing confirm each other; the same phone does not", () => {
+    const s = createCrowdReports();
+    const a = add(s, "a", place, "broken", 100);
+    const a2 = add(s, "a", place, "broken", 101);
+    evaluate(s, 101, VENUE_ID, () => undefined);
+    expect(a.status).toBe("pending");
+    const b = add(s, "b", place, "broken", 103);
+    evaluate(s, 103, VENUE_ID, () => undefined);
+    expect([a.status, a2.status, b.status]).toEqual(["confirmed", "confirmed", "confirmed"]);
+    expect(b.confirmedBy).toBe("others");
+  });
+  it("a staff report confirms phone reports and is itself labelled staff", () => {
+    const s = createCrowdReports();
+    const a = add(s, "a", place, "closed", 100);
+    const st = add(s, "ops-browser", place, "closed", 102, true);
+    expect(st.status).toBe("confirmed");
+    evaluate(s, 102, VENUE_ID, () => undefined);
+    expect(a.confirmedBy).toBe("staff");
+    expect(myReports(s, "ops-browser", VENUE_ID).confirmed).toBe(0);
+  });
+  it("every 3 confirmed reports earn one spin", () => {
+    const s = createCrowdReports();
+    let spins = 0;
+    for (const [i, p] of [place, other, place, other, place, other].entries()) {
+      add(s, "a", p, "queue_s", 100 + i * 11);
+      spins += evaluate(s, 100 + i * 11, VENUE_ID, () => ({ band: "S", waitMin: 2 }))["a"] ?? 0;
+    }
+    expect(spins).toBe(2);
+    expect(myReports(s, "a", VENUE_ID)).toMatchObject({ confirmed: 6, toward: 0 });
+  });
+  it("blocks repeat reports of the same place within minutes", () => {
+    const s = createCrowdReports();
+    add(s, "a", place, "queue_s", 100);
+    expect(canReport(s, "a", place, 105, VENUE_ID)).toBe("same_place");
+    expect(canReport(s, "a", other, 105, VENUE_ID)).toBeNull();
+    expect(canReport(s, "a", place, 111, VENUE_ID)).toBeNull();
+  });
+  it("organizer confirm credits the reporter; dismiss never takes credit back", () => {
+    const s = createCrowdReports();
+    const r = add(s, "a", place, "help", 100);
+    expect(review(s, r.id, true, 101)).toEqual({ deviceId: "a", spins: 0 });
+    expect(r.status).toBe("confirmed");
+    expect(review(s, r.id, false, 102)).toBeNull();
+    expect(r.status).toBe("confirmed");
+  });
+  it("band edges have a little slack", () => {
+    expect(agrees("M", { band: "S", waitMin: 4 })).toBe(true);
+    expect(agrees("L", { band: "S", waitMin: 2 })).toBe(false);
+  });
+  it("places without entered data get a wait from recent queue reports", () => {
+    const s = createCrowdReports();
+    add(s, "a", place, "queue_l", 100);
+    const out = withReports({}, s, 102, VENUE_ID);
+    expect(out[place]?.source).toBe("reports");
+    expect(out[place]?.wait?.mid).toBe(25);
+    expect(withReports({}, s, 130, VENUE_ID)[place]).toBeUndefined();
+  });
+});

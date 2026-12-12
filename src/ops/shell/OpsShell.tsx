@@ -30,6 +30,7 @@ import { EcgLine } from "../kit/EcgLine";
 import { locale, useOpsLang, useT, type OpsDict } from "../i18n";
 import { bootAssistant, changeLang } from "../assist/store";
 import { AssistantButton, AssistantOverlays, ModeBadge, useAssistantHotkey } from "../assist/ui";
+import { ReportButton, ReportSheet } from "@/ui/report/ReportSheet";
 
 /** Manual data mode (MVP): only the screens that run on the organizer's own data. */
 const manualNav = (m: ManualDict["nav"]) => [
@@ -100,6 +101,7 @@ function OpsShellContent({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
   const manualOn = !!w.manual?.on;
   const nav = manualOn ? manualNav(M.nav) : navFor(T.nav, M.nav);
   const [floating, setFloating] = useState(false);
+  const [reporting, setReporting] = useState(false);
   const location = useLocation();
   const [now, setNow] = useState(Date.now());
   const { beat } = useHeartbeat();
@@ -178,6 +180,7 @@ function OpsShellContent({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
 
         <div className="ml-auto flex items-center gap-2.5 lg:gap-4">
           {clock}
+          <ReportButton lang={lang} onClick={() => setReporting(true)} className="h-9 px-3 text-[13px] [&>span]:hidden sm:[&>span]:inline" />
           <span className="hidden sm:inline-flex">{feedChip}</span>
           <i aria-label={w.feed === "sim" ? "Sim" : "Live"} className={cx("h-2 w-2 rounded-full sm:hidden", w.feed === "sim" ? "bg-warn" : "bg-neon animate-live")} />
           {!manualOn && <div className="hidden items-center gap-3 xl:flex">
@@ -241,6 +244,7 @@ function OpsShellContent({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
       </nav>
 
       {!manualOn && <AssistantOverlays pulse={pulse} onLive={onLive} />}
+      <AnimatePresence>{reporting && <ReportSheet key="report" lang={lang} staff onSend={(placeId, kind) => pulse.crowd.report(placeId, kind)} onClose={() => setReporting(false)} />}</AnimatePresence>
 
       <AnimatePresence>
         {floating && !manualOn && location.pathname.startsWith("/ops") && location.pathname !== "/ops/demo" && (

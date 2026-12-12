@@ -1,3 +1,4 @@
+import { CrowdReports } from "./CrowdReports";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, MoveRight, TrendingDown, TrendingUp, X, Zap } from "lucide-react";
@@ -67,6 +68,7 @@ export function ManualLive({ pulse }: { pulse: ReturnType<typeof useOpsPulse> })
 
       <aside className="mt-3 flex w-full shrink-0 flex-col gap-3 lg:mt-0 lg:h-full lg:w-[380px] lg:overflow-y-auto">
         {pickedPlace && <PlaceDetail pulse={pulse} place={pickedPlace} onClose={() => setPicked("")} />}
+        <CrowdReports pulse={pulse} />
         <Card className="p-3">
           <div className="flex items-baseline justify-between gap-2"><Eyebrow>{m.busiest}</Eyebrow><span className="font-mono text-[11px] text-muted">{attention.length}/{queues.length}</span></div>
           {!queues.length && <p className="mt-3 text-[13px] text-muted">{m.noDataYet}</p>}
@@ -132,7 +134,7 @@ function PlaceDetail({ pulse, place, onClose }: { pulse: ReturnType<typeof useOp
             <span className="font-display text-[34px] leading-none" style={{ color: statusColor(r.status) }}>{r.wait ? `~${Math.round(r.wait.mid)}` : rangeText(r.min, r.max, lang)}</span>
             <span className="text-[13px] text-muted">{r.wait ? `min ${m.wait} (${Math.round(r.wait.lo)}-${Math.round(r.wait.hi)})` : m.present}</span>
           </div>
-          <div className="mt-1 text-[12.5px] text-ink-2">{rangeText(r.min, r.max, lang)} {r.measure === "queue" ? m.inLine : m.present} · {r.source === "typed" ? m.typed : r.source === "button" ? m.forecast : m.mixed}</div>
+          <div className="mt-1 text-[12.5px] text-ink-2">{rangeText(r.min, r.max, lang)} {r.measure === "queue" ? m.inLine : m.present} · {r.source === "typed" ? m.typed : r.source === "button" ? m.forecast : r.source === "reports" ? (lang === "ro" ? "din raportări" : "from reports") : m.mixed}</div>
           {causeLine && <div data-testid="cause" className="mt-2 rounded-lg border border-line px-2.5 py-2"><Eyebrow>{m.cause}</Eyebrow><p className="mt-0.5 text-[12.5px] leading-snug text-ink">{causeLine}</p></div>}
           {r.measure === "queue" && <p className={cx("mt-2 rounded-lg px-2.5 py-2 text-[12.5px] leading-snug", alt ? "bg-info/10 text-ink" : "bg-surface-3 text-muted")}>{alt ? m.alternative(altName ?? "", Math.round(alt.toWait), Math.max(1, alt.walkMin), alt.room) : r.status === "ok" ? m.calm : m.noAlternative}</p>}
         </div>

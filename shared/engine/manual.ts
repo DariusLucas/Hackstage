@@ -41,8 +41,8 @@ export interface PlaceReading {
   /** queue places only, minutes */
   wait?: { lo: number; mid: number; hi: number };
   status: FacilityStatus;
-  /** what the value at this minute is built from */
-  source: ManualSource | "mixed";
+  /** what the value at this minute is built from ("reports" = only Waze-style reports, no entered data) */
+  source: ManualSource | "mixed" | "reports";
   trend: "up" | "down" | "flat";
   /** minute of the last entry at or before now */
   lastT: number;

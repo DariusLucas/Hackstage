@@ -1,7 +1,7 @@
-import type { FacilityState, IncidentCluster } from "@shared/types";
+import type { FacilityState, IncidentCluster, LocationDensity } from "@shared/types";
 import { FestivalMap } from "@/ui/map/FestivalMap";
 
 /** Ops map: the real Beach, Please! / NIBIRU layout (vector, offline), with the live queue layer. */
-export function MapView({ facilities, onPick, selected, heat = true, compact = false, clusters = [], festivalMinute }: { facilities: FacilityState[]; onPick?: (id: string) => void; selected?: string; heat?: boolean; labels?: boolean; compact?: boolean; clusters?: IncidentCluster[]; festivalMinute?: number }) {
-  return <FestivalMap insets={{ top: 52, right: 172, bottom: 8, left: 8 }} showBadge={false} facilities={facilities} onPick={onPick} selected={selected} heat={heat} compact={compact} clusters={clusters} festivalMinute={festivalMinute} variant="ops" lang="ro"/>;
+export function MapView({ facilities, onPick, selected, heat = true, compact = false, clusters = [], festivalMinute, density }: { density?: LocationDensity; facilities: FacilityState[]; onPick?: (id: string) => void; selected?: string; heat?: boolean; labels?: boolean; compact?: boolean; clusters?: IncidentCluster[]; festivalMinute?: number }) {
+  return <FestivalMap insets={{ top: 52, right: 172, bottom: 8, left: 8 }} showBadge={false} facilities={facilities} onPick={onPick} selected={selected} heat={heat} compact={compact} clusters={clusters} festivalMinute={festivalMinute} density={density} variant="ops" lang="ro"/>;
 }

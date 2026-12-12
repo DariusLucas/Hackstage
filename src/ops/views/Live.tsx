@@ -1,9 +1,10 @@
 import { useCallback, useMemo, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { ArrowLeft, Calendar, CheckCircle2, ChevronDown, X } from "lucide-react";
+import { ArrowLeft, Calendar, CheckCircle2, ChevronDown, MoveRight, TrendingDown, TrendingUp, X } from "lucide-react";
 import { formatClock } from "@shared/time";
-import { FACILITIES, LINEUP, STAGES } from "@shared/venue";
-import type { IncidentCluster } from "@shared/types";
+import { FACILITIES, LINEUP, STAGES, ZONES } from "@shared/venue";
+import type { IncidentCluster, LocationDensity } from "@shared/types";
+import { CROWD_LEVELS, DENSITY_COLORS } from "@/ui/map/crowd";
 import { severityFor } from "@shared/engine/clusters";
 import { useOpsPulse } from "../data";
 import { cx, Card, AnimatedValue, tone, facilityName } from "../kit/primitives";
@@ -27,6 +28,7 @@ export function Live({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
   const [detailFacilityId, setDetailFacilityId] = useState("");
   const [expandedClusterId, setExpandedClusterId] = useState("");
   const [heat, setHeat] = useState(true);
+  const [showDensity, setShowDensity] = useState(true);
   const [showSchedule, setShowSchedule] = useState(false);
   const [showQuiet, setShowQuiet] = useState(false);
 
@@ -190,7 +192,7 @@ export function Live({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
       <div className="grid min-h-0 flex-1 grid-cols-12 gap-3">
         <Card className="map-frame relative col-span-12 h-[64vh] min-h-[380px] overflow-hidden p-0 lg:col-span-8 lg:h-auto lg:min-h-0">
           <div className="absolute inset-0 z-0">
-            <MapView facilities={w.facilities} onPick={handlePick} selected={mapSelectedId} heat={heat} labels={true} clusters={w.clusters} festivalMinute={w.clock.t} />
+            <MapView facilities={w.facilities} onPick={handlePick} selected={mapSelectedId} heat={heat} labels={true} clusters={w.clusters} festivalMinute={w.clock.t} density={showDensity ? w.density : undefined} />
           </div>
           <div className="absolute right-3 top-3 z-20 flex items-center gap-1.5">
             <button
@@ -201,6 +203,15 @@ export function Live({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
               <span className={cx("h-1.5 w-1.5 rounded-full", heat ? "bg-neon" : "bg-line-strong")} />
               Cozi pe hartă
             </button>
+            {w.density && <button
+              type="button"
+              data-testid="density-toggle"
+              onClick={() => setShowDensity((v) => !v)}
+              className={cx("flex items-center gap-1.5 rounded-lg border border-line-strong bg-bg/85 px-2.5 py-1 text-[12px] backdrop-blur-md transition-colors", showDensity ? "text-ink" : "text-muted hover:text-ink")}
+            >
+              <span className={cx("h-1.5 w-1.5 rounded-full", showDensity ? "bg-neon" : "bg-line-strong")} />
+              Aglomerație
+            </button>}
           </div>
           <div className="pointer-events-none absolute left-3 top-3 z-10 flex h-7 items-center gap-2.5 rounded-lg border border-line bg-bg/80 px-2.5 backdrop-blur-sm">
             <div className="flex h-1.5 w-24 overflow-hidden rounded-[1px]">
@@ -313,6 +324,7 @@ export function Live({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
               )}
             </>
           )}
+          {showDensity && w.density && <DensityPanel d={w.density} />}
         </div>
       </div>
     </div>
@@ -324,6 +336,42 @@ function Readout({ label, children, className = "" }: { label: string; children:
     <div className={cx("panel min-w-0 rounded-xl border border-line px-3.5 py-2.5", className)}>
       <div className="text-[12px] leading-tight text-muted lg:truncate">{label}</div>
       <div className="mt-1 flex min-w-0 flex-wrap items-baseline">{children}</div>
+    </div>
+  );
+}
+
+/**
+ * Crowd from opt-in phone locations: numbers per zone only. Zones with fewer than k phones show no number,
+ * and nothing here (or in the data behind it) identifies a person or a route.
+ */
+function DensityPanel({ d }: { d: LocationDensity }) {
+  const [open, setOpen] = useState(true);
+  const fmt = (n: number) => n.toLocaleString("ro-RO");
+  return (
+    <div data-testid="density-panel" className="panel shrink-0 rounded-xl border border-line">
+      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left">
+        <span>
+          <span className="block text-[13px] font-semibold text-ink">Aglomerație din locații partajate</span>
+          <span className="block font-mono text-[11px] text-muted">~{fmt(d.estimatedPeople)} oameni · {fmt(d.sharing)} telefoane</span>
+        </span>
+        <ChevronDown size={14} className={cx("shrink-0 text-muted transition-transform", open && "rotate-180")} />
+      </button>
+      {open && <div className="border-t border-line px-3 pb-2.5 pt-2">
+        <div className="mb-2 flex h-1.5 overflow-hidden rounded-[1px]">{DENSITY_COLORS.map((c) => <i key={c} className="flex-1" style={{ background: c }} />)}</div>
+        <ul className="space-y-1">
+          {d.zones.map((z) => {
+            const zone = ZONES.find((x) => x.id === z.zoneId);
+            const Trend = z.trend === "up" ? TrendingUp : z.trend === "down" ? TrendingDown : MoveRight;
+            const lvl = CROWD_LEVELS[z.level]!;
+            return <li key={z.zoneId} className="flex items-center gap-2 text-[11.5px]">
+              <i className="h-2 w-2 shrink-0 rounded-full" style={{ background: z.suppressed ? "var(--color-line-strong)" : DENSITY_COLORS[z.level] }} title={z.suppressed ? undefined : lvl.label.ro} />
+              <span className="min-w-0 flex-1 truncate text-ink-2">{zone?.name.ro ?? z.zoneId}</span>
+              <span className="flex shrink-0 items-center gap-1 font-mono text-ink">{z.suppressed ? <span className="text-muted">sub {d.k} tel.</span> : <>~{fmt(z.estimated)}<Trend size={11} className="text-muted" /></>}</span>
+            </li>;
+          })}
+        </ul>
+        <p className="mt-2 text-[10px] leading-snug text-muted">Doar telefoanele care au ales să partajeze, estimat la {Math.round(d.optInRate * 100)}% din public. Celulele sub {d.k} telefoane nu apar. Fără puncte, nume sau trasee.{d.realDevices ? ` ${d.realDevices} ${d.realDevices === 1 ? "telefon real" : "telefoane reale"}, restul simulat.` : " Mulțime simulată pentru demo."}</p>
+      </div>}
     </div>
   );
 }

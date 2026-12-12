@@ -31,6 +31,7 @@ const sampleState = (me: DeviceProfile): PublicState => ({
   clock: { t: 125 },
   facilities: FACILITIES.map((f, i) => ({ id: f.id, waitMin: facilityWaits[i] ?? 6, status: (facilityWaits[i] ?? 6) < 5 ? "ok" : (facilityWaits[i] ?? 6) > 15 ? "critical" : "busy", trend: i % 3 === 0 ? "down" : i % 3 === 1 ? "up" : "flat" })),
   nextWave: { slotId: "m2", artist: "Swae Lee", stageId: "main", inMin: 10 }, lineup: LINEUP, socialProof: { wc_berarie: 41, wc_food: 24, wc_arena: 18 }, me,
+  location: { sharing: !!me.consentLocation, zoneId: me.consentLocation ? "center" : undefined, zoneSharing: me.consentLocation ? 2140 : undefined, zoneSuppressed: false, total: 12850 },
   notices: [{ id: "notice-1", text: { ro: "Lil Uzi Vert întârzie 20 min. Barurile din zona ta au cozi mici.", en: "Lil Uzi Vert is 20 min late. Nearby bars have short lines.", bg: "Lil Uzi Vert закъснява с 20 мин. Близките барове са с малки опашки.", hu: "A Lil Uzi Vert 20 percet késik. A közeli bároknál rövid a sor." }, critical: true, at: Date.now() }],
 });
 

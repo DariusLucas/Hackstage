@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerE
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useMotionValue, useMotionValueEvent, useReducedMotion, useScroll, useSpring, useTransform } from "motion/react";
 import { Link, useLocation } from "react-router-dom";
-import { Activity, Check, CheckCircle2, ChevronRight, Clock3, Disc3, MapPin, ShieldCheck, WifiOff, X } from "lucide-react";
+import { Activity, Check, CheckCircle2, ChevronRight, Clock3, Disc3, EyeOff, Grid3x3, MapPin, ShieldCheck, Trash2, Users, WifiOff, X } from "lucide-react";
 import { FACILITIES, LINEUP, STAGES, VENUES, VENUE_IDS, ZONES } from "@shared/venue";
 import { FestivalMap } from "@/ui/map/FestivalMap";
 import { useVenue } from "@/lib/useVenue";
@@ -45,13 +45,14 @@ function PhoneApp({pulse}:{pulse:PublicPulse}) {
   const [lang, setLang] = useState<Lang>(() => pulse.state?.me.lang ?? getStoredProfile()?.lang ?? detectLanguage());
   const [ticket, setTicket] = useState<TicketType>("GA");
   const [marketing, setMarketing] = useState(false);
+  const [shareLocation, setShareLocation] = useState(false);
   const [step, setStep] = useState(pulse.onboarded ? 3 : 0);
   const [overlay, setOverlay] = useState(false);
   const [answered, setAnswered] = useState(false);
   const [answerLevel, setAnswerLevel] = useState<QueueLevel | null>(null);
   const [ackCount, setAckCount] = useState(42);
   const [selected, setSelected] = useState<string | null>(null);
-  const [sheet, setSheet] = useState<"odds" | "data" | "language" | null>(null);
+  const [sheet, setSheet] = useState<"odds" | "data" | "language" | "location" | null>(null);
   const [cooldowns, setCooldowns] = useState<Record<string, number>>({});
   const [toast, setToast] = useState("");
   const previousOutbox = useRef(pulse.outboxCount);
@@ -109,7 +110,7 @@ function PhoneApp({pulse}:{pulse:PublicPulse}) {
   const nextSlot = state?.lineup.find((s) => s.id === next?.slotId);
 
   const startApp = async () => {
-    pulse.updateProfile({ lang, ticket, consentOps: true, consentMarketing: marketing, zoneId: "center" });
+    pulse.updateProfile({ lang, ticket, consentOps: true, consentMarketing: marketing, consentLocation: shareLocation, zoneId: "center" });
     if ("Notification" in window && Notification.permission === "default") void Notification.requestPermission().then((p) => { if (p === "granted") void enablePush(lang); });
     else void enablePush(lang);
     setStep(3);
@@ -129,9 +130,11 @@ function PhoneApp({pulse}:{pulse:PublicPulse}) {
     setCooldowns((current) => ({ ...current, [facilityId]: Date.now() + 180000 }));
     setToast(t(lang, "thanks")); window.setTimeout(() => setToast(""), 1800);
   };
+  const flash = (text: string, ms = 2600) => { setToast(text); window.setTimeout(() => setToast(""), ms); };
+  const setLocation = (on: boolean) => { pulse.updateProfile({ consentLocation: on }); setSheet(null); flash(t(lang, on ? "locStarted" : "locStopped")); };
   const consentStep = () => { if (step === 2) void startApp(); else setStep(step + 1); };
 
-  if (step < 3) return <Onboarding step={step} lang={lang} setLang={setLang} ticket={ticket} setTicket={setTicket} marketing={marketing} setMarketing={setMarketing} onNext={consentStep}/>;
+  if (step < 3) return <Onboarding step={step} lang={lang} setLang={setLang} ticket={ticket} setTicket={setTicket} marketing={marketing} setMarketing={setMarketing} shareLocation={shareLocation} setShareLocation={setShareLocation} onNext={consentStep}/>;
 
   const onWheel = location.pathname.endsWith("/roata");
   const statusLine = ((pulse.feed === "sim" && !previewing) || !pulse.connected || pulse.outboxCount > 0) && <div className={`flex items-center gap-2 text-xs ${!pulse.connected?"text-warn":"text-info"}`}>{pulse.connected?<Activity size={15}/>:<WifiOff size={15}/>} {pulse.outboxCount ? `${pulse.outboxCount} ${t(lang,"queued")}` : !pulse.connected ? t(lang,"offline") : t(lang,"sim")}</div>;
@@ -153,6 +156,7 @@ function PhoneApp({pulse}:{pulse:PublicPulse}) {
             {state ? <VenueMap state={state} lang={lang} selected={selected} onClose={()=>setSelected(null)}/> : <ECG/>}
           </section>
           <div className="flex min-w-0 flex-col gap-5 lg:col-start-1">
+            <LocationCard lang={lang} location={state?.location} sharing={!!me?.consentLocation} demo={!previewing} onToggle={() => me?.consentLocation ? setLocation(false) : setSheet("location")} onExplain={() => setSheet("location")}/>
             <section aria-labelledby="queues-title" className="flex flex-col gap-2">
               <div className="flex items-baseline justify-between px-0.5"><h2 id="queues-title" className="text-[17px] font-semibold">{t(lang,"queues")}</h2>{previewing ? <span className="text-[11px] font-medium text-info">{t(lang,"preview")}</span> : <span className="flex items-center gap-1.5 text-[11px] font-medium text-neon"><i className="h-1.5 w-1.5 animate-live rounded-full bg-neon"/>live</span>}</div>
               {sortedFacilities.slice(0,5).map((facility) => {
@@ -184,8 +188,8 @@ function PhoneApp({pulse}:{pulse:PublicPulse}) {
         {!answered ? <><h2 className="mt-3 text-base font-bold">{t(lang,"questionTitle",{artist:pulse.question.triggeredBy?.artist ?? (LINEUP.find(s=>s.id==="m2")?.artist??"")})}</h2><p className="mt-1 text-sm leading-5 text-ink-2">{(pulse.question.ask ?? pulse.question.text)[lang]}</p><div className="mt-4 flex flex-col gap-2">{levels.map((level,i)=><motion.button whileTap={{scale:.96}} key={level} onClick={()=>answer(level)} className="group flex min-h-14 items-center justify-between rounded-xl border border-white/10 bg-white/5 px-4 text-left transition-colors hover:bg-white/10"><span className="font-bold">{[t(lang,"small"),t(lang,"medium"),t(lang,"large")][i]}</span><span className="text-xs text-muted">{[t(lang,"timeSmall"),t(lang,"timeMedium"),t(lang,"timeLarge")][i]}</span><span className="h-2.5 w-2.5 rounded-full transition-transform group-hover:scale-150" style={{background:levelColor[level],boxShadow:`0 0 12px ${levelColor[level]}`}}/></motion.button>)}</div><button onClick={()=>{setOverlay(false);pulse.dismissQuestion();}} className="mt-2 min-h-12 w-full text-sm text-muted">{t(lang,"unknown")}</button></> : <motion.div initial={{scale:.9,opacity:0}} animate={{scale:1,opacity:1}} className="py-8 text-center"><motion.div initial={reduce?false:{scale:0,rotate:-90}} animate={{scale:1,rotate:0}} transition={{type:"spring",stiffness:400,damping:18}} className="mx-auto grid h-14 w-14 place-items-center rounded-full text-on-neon" style={{background:levelColor[answerLevel??"S"],boxShadow:`0 0 32px -4px ${levelColor[answerLevel??"S"]}`}}><Check size={28}/></motion.div><p className="mt-3 text-base font-bold">{t(lang,"thankYou",{n:ackCount})}</p></motion.div>}
       </motion.article>
     </motion.div>}</AnimatePresence>, document.body)}
-    <AnimatePresence>{sheet&&<Sheet key="sheet" title={sheet==="language"?t(lang,"language"):sheet==="odds"?t(lang,"odds"):t(lang,"myData")} closeLabel={t(lang,"close")} onClose={()=>setSheet(null)}>
-      {sheet==="language"?<div className="grid grid-cols-2 gap-2">{(Object.entries(langNames) as [Lang,string][]).map(([id,name])=><button key={id} onClick={()=>{setLang(id);pulse.updateProfile({lang:id});setSheet(null);}} className={`min-h-12 rounded-xl border px-3 text-left transition-colors ${lang===id?"border-neon bg-neon/10 text-neon":"border-line bg-surface-2 hover:border-line-strong"}`}>{name}<span className="ml-2 text-[11px] text-muted">{id}</span></button>)}</div>:sheet==="odds"?<><p className="mb-4 text-sm text-ink-2">{t(lang,"everySpin")}</p>{(state?.wheelOdds??[]).map(p=><div key={p.prizeId} className="flex items-center justify-between gap-3 border-b border-line py-3 text-sm"><span>{p.name[lang]}</span><span className="flex items-center gap-2"><span className="h-1 w-16 overflow-hidden rounded-full bg-surface-3"><i className="block h-full rounded-full bg-stage" style={{width:`${Math.min(100,p.pct*2)}%`}}/></span><span className="w-14 text-right font-mono text-muted">{p.pct.toFixed(2)}%</span></span></div>)}<p className="mt-3 text-xs text-muted">Odds reflect currently available prizes.</p></>:<><div className="rounded-xl border border-line bg-surface-2 p-4"><p className="text-[11px] font-semibold text-muted">{t(lang,"pseudonym")}</p><p className="mt-1 break-all font-mono text-sm">{me?.deviceId}</p><p className="mt-4 text-sm">{t(lang,"opsConsent")}: {me?.consentOps?"✓":"—"}</p><p className="mt-1 text-sm">{t(lang,"marketing")}: {me?.consentMarketing?"✓":"—"}</p></div><button className="mt-4 min-h-12 w-full rounded-xl border border-crit text-crit transition-colors hover:bg-crit/10" onClick={()=>{["pulse.deviceId","pulse.profile","pulse.closures","pulse.outbox","pulse.lang"].forEach(key=>localStorage.removeItem(key));window.location.reload();}}>{t(lang,"delete")}</button></>}
+    <AnimatePresence>{sheet&&<Sheet key="sheet" title={sheet==="language"?t(lang,"language"):sheet==="odds"?t(lang,"odds"):sheet==="location"?(me?.consentLocation?t(lang,"locWhat"):t(lang,"locPromptTitle")):t(lang,"myData")} closeLabel={t(lang,"close")} onClose={()=>setSheet(null)}>
+      {sheet==="location"?<LocationPrompt lang={lang} sharing={!!me?.consentLocation} onAllow={()=>setLocation(true)} onStop={()=>setLocation(false)} onClose={()=>setSheet(null)}/>:sheet==="language"?<div className="grid grid-cols-2 gap-2">{(Object.entries(langNames) as [Lang,string][]).map(([id,name])=><button key={id} onClick={()=>{setLang(id);pulse.updateProfile({lang:id});setSheet(null);}} className={`min-h-12 rounded-xl border px-3 text-left transition-colors ${lang===id?"border-neon bg-neon/10 text-neon":"border-line bg-surface-2 hover:border-line-strong"}`}>{name}<span className="ml-2 text-[11px] text-muted">{id}</span></button>)}</div>:sheet==="odds"?<><p className="mb-4 text-sm text-ink-2">{t(lang,"everySpin")}</p>{(state?.wheelOdds??[]).map(p=><div key={p.prizeId} className="flex items-center justify-between gap-3 border-b border-line py-3 text-sm"><span>{p.name[lang]}</span><span className="flex items-center gap-2"><span className="h-1 w-16 overflow-hidden rounded-full bg-surface-3"><i className="block h-full rounded-full bg-stage" style={{width:`${Math.min(100,p.pct*2)}%`}}/></span><span className="w-14 text-right font-mono text-muted">{p.pct.toFixed(2)}%</span></span></div>)}<p className="mt-3 text-xs text-muted">Odds reflect currently available prizes.</p></>:<><div className="rounded-xl border border-line bg-surface-2 p-4"><p className="text-[11px] font-semibold text-muted">{t(lang,"pseudonym")}</p><p className="mt-1 break-all font-mono text-sm">{me?.deviceId}</p><p className="mt-4 text-sm">{t(lang,"opsConsent")}: {me?.consentOps?"✓":"—"}</p><p className="mt-1 text-sm">{t(lang,"marketing")}: {me?.consentMarketing?"✓":"—"}</p><p className="mt-1 text-sm">{t(lang,"locData")}: {me?.consentLocation?`✓ ${ZONES.find(z=>z.id===state?.location?.zoneId)?.name[lang]??""}`:"—"}</p></div>{me?.consentLocation&&<button className="mt-3 min-h-12 w-full rounded-xl border border-line-strong text-ink-2 transition-colors hover:text-ink" onClick={()=>setLocation(false)}>{t(lang,"locStop")}</button>}<button className="mt-4 min-h-12 w-full rounded-xl border border-crit text-crit transition-colors hover:bg-crit/10" onClick={()=>{pulse.updateProfile({consentLocation:false});["pulse.deviceId","pulse.profile","pulse.closures","pulse.outbox","pulse.lang"].forEach(key=>localStorage.removeItem(key));window.location.reload();}}>{t(lang,"delete")}</button></>}
     </Sheet>}</AnimatePresence>
     <AnimatePresence>{toast&&<motion.div key="toast" initial={reduce?false:{y:-50,opacity:0,scale:.96}} animate={{y:0,opacity:1,scale:1}} exit={{opacity:0,y:-20}} transition={{type:"spring",stiffness:420,damping:32}} className="fixed left-3 right-3 top-[calc(env(safe-area-inset-top)+12px)] z-[60] mx-auto flex max-w-md items-center gap-3 rounded-2xl border border-neon/40 bg-navy/95 p-4 shadow-xl backdrop-blur"><CheckCircle2 className="shrink-0 text-neon" size={18}/><p className="text-sm">{toast}</p></motion.div>}</AnimatePresence>
   </div>;
@@ -318,7 +322,7 @@ function Sheet({title,closeLabel,onClose,children}:{title:string;closeLabel:stri
   </motion.div>;
 }
 
-function Onboarding({step,lang,setLang,ticket,setTicket,marketing,setMarketing,onNext}:{step:number;lang:Lang;setLang:(v:Lang)=>void;ticket:TicketType;setTicket:(v:TicketType)=>void;marketing:boolean;setMarketing:(v:boolean)=>void;onNext:()=>void}) {
+function Onboarding({step,lang,setLang,ticket,setTicket,marketing,setMarketing,shareLocation,setShareLocation,onNext}:{step:number;lang:Lang;setLang:(v:Lang)=>void;ticket:TicketType;setTicket:(v:TicketType)=>void;marketing:boolean;setMarketing:(v:boolean)=>void;shareLocation:boolean;setShareLocation:(v:boolean)=>void;onNext:()=>void}) {
   const tickets: TicketType[] = ["GA","GA_PLUS","GOLDEN","VIP","UVIP","UVIP_GOLDEN","CAMPING"];
   const reduce = useReducedMotion();
   const choice = (on: boolean) => `relative min-h-[76px] rounded-2xl border p-3 text-left transition-colors ${on?"border-neon/70 bg-neon/[.08]":"border-line bg-surface/70 hover:border-line-strong"}`;
@@ -336,12 +340,37 @@ function Onboarding({step,lang,setLang,ticket,setTicket,marketing,setMarketing,o
         <motion.div key={step} initial={reduce?false:{opacity:0,x:40,rotateY:-12}} animate={{opacity:1,x:0,rotateY:0}} exit={reduce?undefined:{opacity:0,x:-40,rotateY:12}} transition={{duration:.32,ease:[0.16,1,0.3,1]}} style={{transformPerspective:1000}}>
           {step===0&&<><h1 className="display mb-4 py-0.5 text-4xl" style={{lineHeight:1.15}}>{t(lang,"language")}</h1><div className="grid grid-cols-2 gap-3">{Object.entries(langNames).map(([id,name])=><motion.button whileTap={{scale:.97}} key={id} data-testid={`onboarding-language-${id}`} onClick={()=>setLang(id as Lang)} className={`${choice(lang===id)} text-center text-lg font-bold ${lang===id?"text-neon":""}`}>{name}</motion.button>)}</div></>}
           {step===1&&<><h1 className="display mb-2 py-0.5 text-4xl" style={{lineHeight:1.15}}>{t(lang,"ticket")}</h1><p className="mb-4 text-sm text-muted">{t(lang,"ticketHint")}</p><div className="grid grid-cols-2 gap-3">{tickets.map((id)=><motion.button whileTap={{scale:.97}} key={id} onClick={()=>setTicket(id)} className={choice(ticket===id)}><span className="block font-bold">{ticketNames[lang][id]}</span><span className="text-xs text-muted">{id}</span>{ticket===id&&<motion.span layoutId="ticket-check" className="absolute right-2.5 top-2.5 grid h-5 w-5 place-items-center rounded-full bg-neon text-on-neon"><Check size={13}/></motion.span>}</motion.button>)}</div></>}
-          {step===2&&<><h1 className="display mb-4 py-0.5 text-4xl" style={{lineHeight:1.15}}>{t(lang,"consent")}</h1><div className="space-y-3"><div className="rounded-2xl border border-neon/40 bg-surface/80 p-4"><div className="flex items-center justify-between gap-3"><div><b className="text-sm">{t(lang,"opsConsent")}</b><p className="mt-1 text-xs text-muted">{t(lang,"opsDetail")}</p></div><span className="flex items-center gap-2 rounded-full bg-neon-dim px-3 py-2 text-[11px] font-bold text-neon"><ShieldCheck size={15}/>{t(lang,"opsOn")}</span></div></div><button onClick={()=>setMarketing(!marketing)} role="switch" aria-checked={marketing} className="flex min-h-20 w-full items-center justify-between rounded-2xl border border-line bg-surface/80 p-4 text-left"><span><b className="text-sm">{t(lang,"marketing")}</b><span className="mt-1 block text-xs text-muted">{t(lang,"marketingDetail")}</span></span><span className={`flex h-7 w-12 shrink-0 rounded-full p-1 transition-colors ${marketing?"justify-end bg-neon":"justify-start bg-surface-3"}`}><motion.span layout transition={{type:"spring",stiffness:500,damping:32}} className="block h-5 w-5 rounded-full bg-ink"/></span></button></div><p className="mt-4 text-center text-xs text-muted">{t(lang,"privacy")}</p></>}
+          {step===2&&<><h1 className="display mb-4 py-0.5 text-4xl" style={{lineHeight:1.15}}>{t(lang,"consent")}</h1><div className="space-y-3"><div className="rounded-2xl border border-neon/40 bg-surface/80 p-4"><div className="flex items-center justify-between gap-3"><div><b className="text-sm">{t(lang,"opsConsent")}</b><p className="mt-1 text-xs text-muted">{t(lang,"opsDetail")}</p></div><span className="flex items-center gap-2 rounded-full bg-neon-dim px-3 py-2 text-[11px] font-bold text-neon"><ShieldCheck size={15}/>{t(lang,"opsOn")}</span></div></div><button data-testid="onboarding-location" onClick={()=>setShareLocation(!shareLocation)} role="switch" aria-checked={shareLocation} className="flex min-h-20 w-full items-center justify-between gap-3 rounded-2xl border border-line bg-surface/80 p-4 text-left"><span><b className="text-sm">{t(lang,"locTitle")} <span className="font-normal text-muted">· {t(lang,"locOptional")}</span></b><span className="mt-1 block text-xs text-muted">{t(lang,"locDetail")}</span></span><Switch on={shareLocation}/></button><button onClick={()=>setMarketing(!marketing)} role="switch" aria-checked={marketing} className="flex min-h-20 w-full items-center justify-between rounded-2xl border border-line bg-surface/80 p-4 text-left"><span><b className="text-sm">{t(lang,"marketing")}</b><span className="mt-1 block text-xs text-muted">{t(lang,"marketingDetail")}</span></span><span className={`flex h-7 w-12 shrink-0 rounded-full p-1 transition-colors ${marketing?"justify-end bg-neon":"justify-start bg-surface-3"}`}><motion.span layout transition={{type:"spring",stiffness:500,damping:32}} className="block h-5 w-5 rounded-full bg-ink"/></span></button></div><p className="mt-4 text-center text-xs text-muted">{t(lang,"privacy")}</p></>}
         </motion.div>
       </AnimatePresence>
       <ShimmerButton data-testid="onboarding-next" onClick={onNext} background="var(--color-neon)" shimmerColor="#ffffff" borderRadius="14px" className="mt-7 min-h-14 w-full border-neon px-5 font-extrabold text-on-neon shadow-[0_0_32px_-10px_var(--color-neon)]">{step===2?t(lang,"enter"):<span className="inline-flex items-center gap-2">{t(lang,"continue")} <ChevronRight size={18}/></span>}</ShimmerButton>
     </div>
   </main>;
+}
+
+function Switch({on}:{on:boolean}){return <span className={`flex h-7 w-12 shrink-0 rounded-full p-1 transition-colors ${on?"justify-end bg-neon":"justify-start bg-surface-3"}`}><motion.span layout transition={{type:"spring",stiffness:500,damping:32}} className="block h-5 w-5 rounded-full bg-ink"/></span>;}
+
+/** Opt-in location: off until the participant turns it on, one tap to turn off, and it says what is shared. */
+function LocationCard({lang,location,sharing,demo,onToggle,onExplain}:{lang:Lang;location:PublicState["location"];sharing:boolean;demo:boolean;onToggle:()=>void;onExplain:()=>void}) {
+  const zone=ZONES.find(z=>z.id===location?.zoneId)?.name[lang];
+  const n=(location?.zoneSharing??0).toLocaleString(localeByLang[lang]);
+  return <section data-testid="location-card" className={`panel rounded-2xl border p-4 transition-colors ${sharing?"border-neon/45":"border-line"}`}>
+    <div className="flex items-center gap-3">
+      <span className={`relative grid h-10 w-10 shrink-0 place-items-center rounded-full ${sharing?"bg-neon/15 text-neon":"bg-surface-3 text-muted"}`}><MapPin size={19}/>{sharing&&<i className="absolute right-1 top-1 h-2 w-2 animate-live rounded-full bg-neon"/>}</span>
+      <div className="min-w-0 flex-1"><b className="block text-[15px] leading-tight">{sharing?t(lang,"locOn"):t(lang,"locOff")}</b><span className="mt-0.5 block text-xs leading-snug text-muted">{sharing?(zone?(location?.zoneSuppressed?t(lang,"locZoneFew",{zone}):t(lang,"locZone",{zone,n})):t(lang,"locStarted")):t(lang,"locOffHint")}</span></div>
+      <button data-testid="location-toggle" role="switch" aria-checked={sharing} aria-label={t(lang,"locTitle")} onClick={onToggle} className="grid min-h-12 min-w-12 place-items-center"><Switch on={sharing}/></button>
+    </div>
+    <div className="mt-1.5 flex flex-col items-start gap-0.5 pl-[52px] text-[11px]"><button onClick={onExplain} className="min-h-8 font-semibold text-info underline decoration-info/40 underline-offset-4">{t(lang,"locWhat")}</button>{sharing&&demo&&<span className="text-muted">{t(lang,"locSim")}</span>}</div>
+  </section>;
+}
+
+function LocationPrompt({lang,sharing,onAllow,onStop,onClose}:{lang:Lang;sharing:boolean;onAllow:()=>void;onStop:()=>void;onClose:()=>void}) {
+  const points:[typeof MapPin,"locP1"|"locP2"|"locP3"|"locP4"|"locP5"][]=[[MapPin,"locP1"],[Grid3x3,"locP2"],[Users,"locP3"],[Trash2,"locP4"],[EyeOff,"locP5"]];
+  return <div data-testid="location-prompt">
+    <ul className="space-y-3">{points.map(([Icon,key])=><li key={key} className="flex gap-3 text-sm leading-snug"><Icon size={17} className="mt-0.5 shrink-0 text-neon"/><span>{t(lang,key)}</span></li>)}</ul>
+    {sharing?<button data-testid="location-stop" onClick={onStop} className="mt-5 min-h-12 w-full rounded-xl border border-line-strong font-semibold transition-colors hover:bg-surface-3">{t(lang,"locStop")}</button>
+      :<div className="mt-5 flex flex-col gap-2"><button data-testid="location-allow" onClick={onAllow} className="min-h-12 w-full rounded-xl bg-neon font-extrabold text-on-neon">{t(lang,"locAllow")}</button><button onClick={onClose} className="min-h-12 w-full text-sm text-muted">{t(lang,"locNotNow")}</button></div>}
+  </div>;
 }
 
 function VenueMap({state,lang,selected,onClose}:{state:PublicState;lang:Lang;selected:string|null;onClose:()=>void}) {

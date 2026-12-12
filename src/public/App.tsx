@@ -20,6 +20,8 @@ import Wheel from "./Wheel";
 import type { PublicPulse } from "@/lib/usePublicPulse";
 import { getDeviceId, getStoredProfile } from "@/lib/device";
 import { enablePush } from "@/lib/push";
+import type { PlaceReading } from "@shared/engine/manual";
+import { rangeText, waitText } from "@/ui/map/crowd";
 
 const levels: QueueLevel[] = ["S", "M", "L"];
 const levelColor = { S: "var(--color-ok)", M: "var(--color-warn)", L: "var(--color-crit)" };
@@ -55,6 +57,9 @@ function PhoneApp({pulse}:{pulse:PublicPulse}) {
   const [sheet, setSheet] = useState<"odds" | "data" | "language" | "location" | null>(null);
   const [cooldowns, setCooldowns] = useState<Record<string, number>>({});
   const [toast, setToast] = useState("");
+  const [hereId, setHereId] = useState<string | null>(null);
+  const [popup, setPopup] = useState<PublicPulse["recommendations"][number] | null>(null);
+  const seenPopups = useRef(new Set<string>());
   const previousOutbox = useRef(pulse.outboxCount);
   const previewing = !!pulse.liveVenueId && pulse.venueId !== pulse.liveVenueId;
   useEffect(() => { setSelected(null); }, [pulse.venueId]);
@@ -100,10 +105,14 @@ function PhoneApp({pulse}:{pulse:PublicPulse}) {
   }, []);
 
   const state = pulse.state;
+  const manual = state?.manual;
+  const setHere = (id: string | null) => { setHereId(id); pulse.here(id); };
+  useEffect(() => { const r = pulse.recommendations.find((x) => x.popup && !seenPopups.current.has(x.id)); if (r) { seenPopups.current.add(r.id); setPopup(r); if (navigator.vibrate) navigator.vibrate([30, 40, 30]); } }, [pulse.recommendations]);
+  useEffect(() => { setHereId(null); }, [pulse.venueId]);
   const me = state?.me;
   const langCopy = copy[lang];
   const reputationIndex = me?.reputation === "nou" ? 0 : me?.reputation === "localnic" ? 1 : me?.reputation === "veteran" ? 2 : 3;
-  const sortedFacilities = useMemo(() => [...FACILITIES].sort((a, b) => (state?.facilities.find((f) => f.id === b.id)?.waitMin ?? 0) - (state?.facilities.find((f) => f.id === a.id)?.waitMin ?? 0)), [state?.facilities]);
+  const sortedFacilities = useMemo(() => [...FACILITIES].sort((a, b) => manual ? ((manual.places[b.id]?.wait?.mid ?? -1) - (manual.places[a.id]?.wait?.mid ?? -1)) : (state?.facilities.find((f) => f.id === b.id)?.waitMin ?? 0) - (state?.facilities.find((f) => f.id === a.id)?.waitMin ?? 0)), [state?.facilities, manual]);
   const reports = me?.validatedReports ?? 0;
   const spins = me?.spinsAvailable ?? 0;
   const next = state?.nextWave;
@@ -149,21 +158,21 @@ function PhoneApp({pulse}:{pulse:PublicPulse}) {
         {statusLine && <div className="mb-3">{statusLine}</div>}
         {/* Phone: reward, map, queues, inbox in one column. Desktop: everything left, the map sticky on the right. */}
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] lg:gap-x-8">
-          <div className="min-w-0 lg:col-start-1"><RewardStrip lang={lang} spins={spins} reports={reports}/></div>
+          <div className="min-w-0 lg:col-start-1">{manual ? <ManualIntro lang={lang} hereName={hereId ? FACILITIES.find(f=>f.id===hereId)?.name[lang] : undefined} onStop={()=>setHere(null)}/> : <RewardStrip lang={lang} spins={spins} reports={reports}/>}</div>
           <section className="panel min-w-0 overflow-hidden rounded-2xl border border-line lg:sticky lg:top-20 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:self-start">
             <div className="flex items-center justify-between px-4 pt-4"><h2 className="text-[17px] font-semibold">{t(lang,"map")}</h2>{previewing ? <span className="text-[11px] font-medium text-info">{t(lang,"preview")}</span> : <span className="flex items-center gap-1.5 text-[11px] font-medium text-neon"><i className="h-1.5 w-1.5 animate-live rounded-full bg-neon"/>live</span>}</div>
             <VenueSwitch pulse={pulse} lang={lang}/>
-            {state ? <VenueMap state={state} lang={lang} selected={selected} onClose={()=>setSelected(null)}/> : <ECG/>}
+            {state ? <VenueMap state={state} lang={lang} selected={selected} onClose={()=>setSelected(null)} hereId={hereId} onHere={setHere}/> : <ECG/>}
           </section>
           <div className="flex min-w-0 flex-col gap-5 lg:col-start-1">
-            <LocationCard lang={lang} location={state?.location} sharing={!!me?.consentLocation} demo={!previewing} onToggle={() => me?.consentLocation ? setLocation(false) : setSheet("location")} onExplain={() => setSheet("location")}/>
+            {!manual && <LocationCard lang={lang} location={state?.location} sharing={!!me?.consentLocation} demo={!previewing} onToggle={() => me?.consentLocation ? setLocation(false) : setSheet("location")} onExplain={() => setSheet("location")}/>}
             <section aria-labelledby="queues-title" className="flex flex-col gap-2">
               <div className="flex items-baseline justify-between px-0.5"><h2 id="queues-title" className="text-[17px] font-semibold">{t(lang,"queues")}</h2>{previewing ? <span className="text-[11px] font-medium text-info">{t(lang,"preview")}</span> : <span className="flex items-center gap-1.5 text-[11px] font-medium text-neon"><i className="h-1.5 w-1.5 animate-live rounded-full bg-neon"/>live</span>}</div>
-              {sortedFacilities.slice(0,5).map((facility) => {
+              {manual ? <ManualQueues lang={lang} places={manual.places} onPick={pickFacility} order={sortedFacilities.map(f=>f.id)}/> : <>{sortedFacilities.slice(0,5).map((facility) => {
                 const fs = state?.facilities.find((f)=>f.id===facility.id);
                 return <QueueRow key={facility.id} lang={lang} name={facility.name[lang]} landmark={facility.landmark[lang]} wait={fs?.waitMin??0} disabled={(cooldowns[facility.id]??0)>Date.now()} onPick={()=>pickFacility(facility.id)} onReport={(level)=>quickReport(facility.id,level)}/>;
               })}
-              {sortedFacilities.length>5&&<MoreQueues lang={lang} count={sortedFacilities.length}>{sortedFacilities.slice(5).map(f=>{const wait=state?.facilities.find(x=>x.id===f.id)?.waitMin??0;const lv=levelOf(wait);return <button key={f.id} onClick={()=>pickFacility(f.id)} className="flex w-full items-center gap-3 rounded-lg bg-surface-2/70 p-3 text-left text-xs transition-colors hover:bg-surface-3"><i className="h-8 w-1 shrink-0 rounded-full" style={{background:levelColor[lv]}}/><span className="min-w-0 flex-1"><b className="block truncate text-[13px]">{f.name[lang]}</b><span className="mt-0.5 block truncate text-muted">{f.landmark[lang]}</span></span><span className="shrink-0 font-mono text-[12px] font-semibold">{wait<1?t(lang,"free"): `~${Math.round(wait)} min`}</span></button>})}</MoreQueues>}
+              {sortedFacilities.length>5&&<MoreQueues lang={lang} count={sortedFacilities.length}>{sortedFacilities.slice(5).map(f=>{const wait=state?.facilities.find(x=>x.id===f.id)?.waitMin??0;const lv=levelOf(wait);return <button key={f.id} onClick={()=>pickFacility(f.id)} className="flex w-full items-center gap-3 rounded-lg bg-surface-2/70 p-3 text-left text-xs transition-colors hover:bg-surface-3"><i className="h-8 w-1 shrink-0 rounded-full" style={{background:levelColor[lv]}}/><span className="min-w-0 flex-1"><b className="block truncate text-[13px]">{f.name[lang]}</b><span className="mt-0.5 block truncate text-muted">{f.landmark[lang]}</span></span><span className="shrink-0 font-mono text-[12px] font-semibold">{wait<1?t(lang,"free"): `~${Math.round(wait)} min`}</span></button>})}</MoreQueues>}</>}
             </section>
             <section className="space-y-2.5"><h2 className="px-0.5 text-[17px] font-semibold">{t(lang,"inbox")}</h2>
               <AnimatePresence initial={false}>
@@ -175,7 +184,7 @@ function PhoneApp({pulse}:{pulse:PublicPulse}) {
             </section>
           </div>
         </div>
-        <footer className="mt-8 flex flex-col items-center gap-1 pb-5 text-xs text-muted"><button onClick={()=>setSheet("odds")} className="min-h-11 px-3 underline decoration-line-strong underline-offset-4 hover:text-ink">{t(lang,"odds")}</button><button onClick={()=>setSheet("data")} className="min-h-11 px-3 underline decoration-line-strong underline-offset-4 hover:text-ink">{t(lang,"myData")}</button></footer>
+        <footer className="mt-8 flex flex-col items-center gap-1 pb-5 text-xs text-muted">{!manual&&<button onClick={()=>setSheet("odds")} className="min-h-11 px-3 underline decoration-line-strong underline-offset-4 hover:text-ink">{t(lang,"odds")}</button>}<button onClick={()=>setSheet("data")} className="min-h-11 px-3 underline decoration-line-strong underline-offset-4 hover:text-ink">{t(lang,"myData")}</button></footer>
       </div>
     </>}
     {createPortal(<AnimatePresence>{overlay && pulse.question && <motion.div key={pulse.question.id} data-testid="lockscreen" data-question-id={pulse.question.id} className="fixed inset-0 z-50 flex min-h-dvh flex-col overflow-y-auto bg-gradient-to-b from-navy via-bg to-bg-deep px-5 pb-[max(24px,env(safe-area-inset-bottom))] pt-[max(12px,env(safe-area-inset-top))]" initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}}>
@@ -191,6 +200,15 @@ function PhoneApp({pulse}:{pulse:PublicPulse}) {
     <AnimatePresence>{sheet&&<Sheet key="sheet" title={sheet==="language"?t(lang,"language"):sheet==="odds"?t(lang,"odds"):sheet==="location"?(me?.consentLocation?t(lang,"locWhat"):t(lang,"locPromptTitle")):t(lang,"myData")} closeLabel={t(lang,"close")} onClose={()=>setSheet(null)}>
       {sheet==="location"?<LocationPrompt lang={lang} sharing={!!me?.consentLocation} onAllow={()=>setLocation(true)} onStop={()=>setLocation(false)} onClose={()=>setSheet(null)}/>:sheet==="language"?<div className="grid grid-cols-2 gap-2">{(Object.entries(langNames) as [Lang,string][]).map(([id,name])=><button key={id} onClick={()=>{setLang(id);pulse.updateProfile({lang:id});setSheet(null);}} className={`min-h-12 rounded-xl border px-3 text-left transition-colors ${lang===id?"border-neon bg-neon/10 text-neon":"border-line bg-surface-2 hover:border-line-strong"}`}>{name}<span className="ml-2 text-[11px] text-muted">{id}</span></button>)}</div>:sheet==="odds"?<><p className="mb-4 text-sm text-ink-2">{t(lang,"everySpin")}</p>{(state?.wheelOdds??[]).map(p=><div key={p.prizeId} className="flex items-center justify-between gap-3 border-b border-line py-3 text-sm"><span>{p.name[lang]}</span><span className="flex items-center gap-2"><span className="h-1 w-16 overflow-hidden rounded-full bg-surface-3"><i className="block h-full rounded-full bg-stage" style={{width:`${Math.min(100,p.pct*2)}%`}}/></span><span className="w-14 text-right font-mono text-muted">{p.pct.toFixed(2)}%</span></span></div>)}<p className="mt-3 text-xs text-muted">Odds reflect currently available prizes.</p></>:<><div className="rounded-xl border border-line bg-surface-2 p-4"><p className="text-[11px] font-semibold text-muted">{t(lang,"pseudonym")}</p><p className="mt-1 break-all font-mono text-sm">{me?.deviceId}</p><p className="mt-4 text-sm">{t(lang,"opsConsent")}: {me?.consentOps?"✓":"—"}</p><p className="mt-1 text-sm">{t(lang,"marketing")}: {me?.consentMarketing?"✓":"—"}</p><p className="mt-1 text-sm">{t(lang,"locData")}: {me?.consentLocation?`✓ ${ZONES.find(z=>z.id===state?.location?.zoneId)?.name[lang]??""}`:"—"}</p></div>{me?.consentLocation&&<button className="mt-3 min-h-12 w-full rounded-xl border border-line-strong text-ink-2 transition-colors hover:text-ink" onClick={()=>setLocation(false)}>{t(lang,"locStop")}</button>}<button className="mt-4 min-h-12 w-full rounded-xl border border-crit text-crit transition-colors hover:bg-crit/10" onClick={()=>{pulse.updateProfile({consentLocation:false});["pulse.deviceId","pulse.profile","pulse.closures","pulse.outbox","pulse.lang"].forEach(key=>localStorage.removeItem(key));window.location.reload();}}>{t(lang,"delete")}</button></>}
     </Sheet>}</AnimatePresence>
+    <AnimatePresence>{popup&&<motion.div key="alt-popup" data-testid="alt-popup" initial={reduce?false:{opacity:0}} animate={{opacity:1}} exit={{opacity:0}} className="fixed inset-0 z-[70] flex items-end justify-center bg-black/60 p-3 pb-[max(16px,env(safe-area-inset-bottom))] backdrop-blur-sm sm:items-center" onClick={()=>setPopup(null)}>
+      <motion.article initial={reduce?false:{y:40,scale:.97}} animate={{y:0,scale:1}} transition={{type:"spring",stiffness:380,damping:30}} onClick={(e)=>e.stopPropagation()} className="relative w-full max-w-md overflow-hidden rounded-2xl border border-neon/40 bg-surface p-5 shadow-2xl">
+        {!reduce && <BorderBeam size={90} duration={5} colorFrom="var(--color-neon)" colorTo="var(--color-stage)" borderWidth={1.5}/>}
+        <div className="flex items-center gap-2"><PulseMark size={24}/><span className="text-[12px] font-bold">Pulse</span><span className="text-xs text-muted">· {t(lang,"now")}</span><button aria-label={t(lang,"close")} onClick={()=>setPopup(null)} className="ml-auto grid h-10 w-10 place-items-center rounded-full text-muted"><X size={18}/></button></div>
+        <h2 className="mt-3 text-[19px] font-bold leading-snug">{MANUAL_T.altTitle[lang]}</h2>
+        <p className="mt-1.5 text-[15px] leading-relaxed text-ink-2">{popup.text[lang]}</p>
+        <div className="mt-4 flex gap-2"><button onClick={()=>{pickFacility(popup.facilityId);setHere(null);setPopup(null);}} className="min-h-12 flex-1 rounded-xl bg-neon font-extrabold text-on-neon">{MANUAL_T.altGo[lang]}</button><button onClick={()=>setPopup(null)} className="min-h-12 rounded-xl border border-line-strong px-4 font-semibold">{MANUAL_T.altStay[lang]}</button></div>
+      </motion.article>
+    </motion.div>}</AnimatePresence>
     <AnimatePresence>{toast&&<motion.div key="toast" initial={reduce?false:{y:-50,opacity:0,scale:.96}} animate={{y:0,opacity:1,scale:1}} exit={{opacity:0,y:-20}} transition={{type:"spring",stiffness:420,damping:32}} className="fixed left-3 right-3 top-[calc(env(safe-area-inset-top)+12px)] z-[60] mx-auto flex max-w-md items-center gap-3 rounded-2xl border border-neon/40 bg-navy/95 p-4 shadow-xl backdrop-blur"><CheckCircle2 className="shrink-0 text-neon" size={18}/><p className="text-sm">{toast}</p></motion.div>}</AnimatePresence>
   </div>;
 }
@@ -373,9 +391,9 @@ function LocationPrompt({lang,sharing,onAllow,onStop,onClose}:{lang:Lang;sharing
   </div>;
 }
 
-function VenueMap({state,lang,selected,onClose}:{state:PublicState;lang:Lang;selected:string|null;onClose:()=>void}) {
+function VenueMap({state,lang,selected,onClose,hereId,onHere}:{state:PublicState;lang:Lang;selected:string|null;onClose:()=>void;hereId?:string|null;onHere?:(id:string|null)=>void}) {
   // The real Beach, Please! / NIBIRU map (vector, works offline). Tapping any point shows how crowded it is right now.
-  return <div id="pulse-map" className="map-frame h-[min(62vh,460px)] w-full scroll-mt-20 lg:h-[min(70vh,620px)]"><FestivalMap facilities={state.facilities} selected={selected} onInfoClose={onClose} socialProof={state.socialProof} festivalMinute={state.clock.t} lang={lang} variant="phone" showBadge={false}/></div>;
+  return <div id="pulse-map" className="map-frame h-[min(62vh,460px)] w-full scroll-mt-20 lg:h-[min(70vh,620px)]"><FestivalMap facilities={state.facilities} selected={selected} onInfoClose={onClose} socialProof={state.socialProof} festivalMinute={state.clock.t} lang={lang} variant="phone" showBadge={false} manual={state.manual?.places} hereId={state.manual?hereId:undefined} onHere={state.manual?onHere:undefined}/></div>;
 }
 
 /** Beach, Please! / NIBIRU layout switch. The live event comes from the organisers; the other one opens as a preview. */
@@ -393,3 +411,39 @@ function VenueSwitch({pulse,lang}:{pulse:PublicPulse;lang:Lang}) {
 }
 
 function ECG(){return <div className="grid h-44 place-items-center"><svg viewBox="0 0 300 40" className="w-4/5 text-neon" aria-label="Loading"><path d="M0 22H112l12-1 14-17 15 33 14-24 10 9H300" fill="none" stroke="currentColor" strokeWidth="2" strokeDasharray="320" className="animate-[ecg-draw_1.2s_ease-out_infinite]"/></svg></div>}
+
+const MANUAL_T = {
+  intro: { ro: "Timpi de așteptare de la organizatori", en: "Wait times from the organizers", bg: "Време за чакане от организаторите", hu: "Várakozási idők a szervezőktől" },
+  introBody: { ro: "Atinge un loc pe hartă și apasă „Sunt aici”. Dacă aștepți prea mult, îți arătăm o alternativă mai rapidă.", en: "Tap a place on the map and press \u201cI'm here\u201d. If you wait too long, we show you a faster alternative.", bg: "Докоснете място на картата и натиснете „Тук съм“. Ако чакате твърде дълго, ще ви покажем по-бърза алтернатива.", hu: "Koppints egy helyre a térképen, és nyomd meg: „Itt vagyok”. Ha túl sokáig vársz, mutatunk egy gyorsabb lehetőséget." },
+  here: { ro: "Ești la", en: "You're at", bg: "Вие сте при", hu: "Itt vagy:" },
+  stop: { ro: "Oprește", en: "Stop", bg: "Спри", hu: "Leállít" },
+  noData: { ro: "fără date", en: "no data", bg: "няма данни", hu: "nincs adat" },
+  inLine: { ro: "la coadă", en: "in line", bg: "на опашка", hu: "sorban" },
+  altTitle: { ro: "Există o variantă mai rapidă", en: "There's a faster option", bg: "Има по-бърз вариант", hu: "Van gyorsabb lehetőség" },
+  altGo: { ro: "Arată pe hartă", en: "Show on the map", bg: "Покажи на картата", hu: "Mutasd a térképen" },
+  altStay: { ro: "Rămân", en: "I'll stay", bg: "Оставам", hu: "Maradok" },
+  more: { ro: "Fără date încă", en: "No data yet", bg: "Още няма данни", hu: "Még nincs adat" },
+} as const;
+
+function ManualIntro({lang,hereName,onStop}:{lang:Lang;hereName?:string;onStop:()=>void}) {
+  return <section className="panel rounded-2xl border border-line p-4">
+    <div className="flex items-center gap-2"><MapPin size={18} className="text-neon"/><b className="text-[15px]">{MANUAL_T.intro[lang]}</b></div>
+    {hereName ? <div className="mt-2 flex items-center gap-2 rounded-xl border border-neon/40 bg-neon/[.06] p-2.5 text-sm"><i className="h-2 w-2 animate-live rounded-full bg-neon"/><span className="min-w-0 flex-1 truncate">{MANUAL_T.here[lang]} <b>{hereName}</b></span><button onClick={onStop} className="min-h-9 rounded-lg border border-line-strong px-3 text-xs font-semibold">{MANUAL_T.stop[lang]}</button></div>
+      : <p className="mt-1.5 text-[13px] leading-snug text-muted">{MANUAL_T.introBody[lang]}</p>}
+  </section>;
+}
+
+function ManualQueues({lang,places,order,onPick}:{lang:Lang;places:Record<string,PlaceReading>;order:string[];onPick:(id:string)=>void}) {
+  const withData = order.filter((id) => places[id]?.wait);
+  const without = order.filter((id) => !places[id]?.wait);
+  const color = (s: PlaceReading["status"]) => s === "critical" ? "var(--color-crit)" : s === "busy" ? "var(--color-warn)" : "var(--color-ok)";
+  return <>
+    {!withData.length && <div className="rounded-xl border border-dashed border-line-strong p-4 text-sm text-muted">{MANUAL_T.more[lang]}</div>}
+    {withData.map((id) => { const f = FACILITIES.find((x) => x.id === id)!; const r = places[id]!; return <button key={id} data-testid="manual-queue" onClick={() => onPick(id)} className="panel flex w-full items-center gap-3 rounded-xl border border-line p-3 text-left">
+      <i className="h-10 w-1.5 shrink-0 rounded-full" style={{background:color(r.status)}}/>
+      <span className="min-w-0 flex-1"><span className="block truncate text-[14.5px] font-semibold">{f.name[lang]}</span><span className="block truncate text-[12px] text-muted">{rangeText(r.min, r.max, lang)} {MANUAL_T.inLine[lang]}</span></span>
+      <span className="shrink-0 font-mono text-[14px] font-bold" style={{color:color(r.status)}}>{waitText(r.wait!)}</span>
+    </button>; })}
+    {without.length > 0 && <MoreQueues lang={lang} count={order.length}>{without.map((id) => { const f = FACILITIES.find((x) => x.id === id)!; return <button key={id} onClick={() => onPick(id)} className="flex w-full items-center gap-3 rounded-lg bg-surface-2/70 p-3 text-left text-xs hover:bg-surface-3"><i className="h-2 w-2 rounded-full bg-line-strong"/><span className="min-w-0 flex-1 truncate">{f.name[lang]}</span><span className="text-muted">{MANUAL_T.noData[lang]}</span></button>; })}</MoreQueues>}
+  </>;
+}

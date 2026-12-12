@@ -1,0 +1,311 @@
+/**
+ * Manual data mode (MVP): every number the dashboard shows comes from what the organizer typed, or from an event
+ * button the organizer pressed. Nothing is generated in the background.
+ *
+ * A place has a timeline of entries (festival minute -> people range). Between two entries the value moves in a
+ * straight line, after the last one it holds, before the first one there is no data.
+ *
+ * Service points (toilets, bars, food, Lidl, top-ups, gates) take "people waiting in line" and turn it into a wait:
+ *   wait = people in line / (open units x people served per unit per minute)
+ * Stages take "people present" and feed the crowd heat map.
+ */
+import type { Facility, FacilityStatus, VenueId } from "../types";
+import { FACILITIES, STAGES, VENUE_ID } from "../venue";
+
+export type PlaceMeasure = "queue" | "crowd";
+export type ManualSource = "typed" | "button";
+export type EventKind = "set_ended" | "gates_open" | "headliner_start";
+export type EventSize = "small" | "medium" | "big";
+
+export interface ManualEntry {
+  id: string;
+  venueId: VenueId;
+  /** facility id, or `stage:<stageId>` */
+  placeId: string;
+  min: number;
+  max: number;
+  /** festival minute */
+  t: number;
+  source: ManualSource;
+  /** entries added by one button press share a group, so they can be removed together */
+  groupId?: string;
+  groupLabel?: string;
+}
+
+export interface PlaceReading {
+  placeId: string;
+  measure: PlaceMeasure;
+  min: number;
+  max: number;
+  mid: number;
+  /** queue places only, minutes */
+  wait?: { lo: number; mid: number; hi: number };
+  status: FacilityStatus;
+  /** what the value at this minute is built from */
+  source: ManualSource | "mixed";
+  trend: "up" | "down" | "flat";
+  /** minute of the last entry at or before now */
+  lastT: number;
+  /** a later entry exists (e.g. a button forecast still playing out) */
+  upcoming: boolean;
+}
+
+export interface ManualState {
+  on: boolean;
+  entries: ManualEntry[];
+  /** open units (cabins, tills, lanes) the organizer changed, per venue and place */
+  units: Partial<Record<VenueId, Record<string, number>>>;
+}
+
+export interface ManualView {
+  on: boolean;
+  entries: ManualEntry[];
+  places: Record<string, PlaceReading>;
+  units: Record<string, number>;
+}
+
+export const MAX_ENTRIES = 2000;
+export const STAGE_PREFIX = "stage:";
+export const createManualState = (): ManualState => ({ on: true, entries: [], units: {} });
+
+// ---------------------------------------------------------------------------------------------- places
+
+export interface ManualPlace {
+  id: string;
+  name: string;
+  group: PlaceGroup;
+  measure: PlaceMeasure;
+  x: number;
+  y: number;
+  zoneId: string;
+  /** largest value the form accepts */
+  cap: number;
+  chips: [number, number][];
+  facility?: Facility;
+  capacity?: number;
+}
+export type PlaceGroup = "stage" | "gate" | "access" | "toilet" | "bar" | "food" | "shop" | "topup";
+export const GROUP_ORDER: PlaceGroup[] = ["stage", "gate", "access", "toilet", "food", "shop", "bar", "topup"];
+
+const CHIPS: Record<Exclude<PlaceGroup, "stage">, [number, number][]> = {
+  gate: [[0, 200], [200, 500], [500, 1000], [1000, 3000], [3000, 5000]],
+  // Golden Circle / VIP: lines are short (Mihai: at most ~5 min)
+  access: [[0, 10], [10, 30], [30, 60], [60, 100]],
+  toilet: [[0, 20], [20, 50], [50, 100], [100, 200], [200, 400]],
+  bar: [[0, 20], [20, 50], [50, 100], [100, 200], [200, 500]],
+  food: [[0, 20], [20, 50], [50, 100], [100, 200], [200, 500]],
+  shop: [[0, 20], [20, 50], [50, 100], [100, 200], [200, 500]],
+  topup: [[0, 10], [10, 30], [30, 60], [60, 150]],
+};
+const CAP: Record<Exclude<PlaceGroup, "stage">, number> = { gate: 20000, access: 2000, toilet: 3000, bar: 3000, food: 3000, shop: 3000, topup: 2000 };
+
+export const groupOf = (f: Facility): PlaceGroup => f.kind === "gate" ? (f.ticketsAllowed ? "access" : "gate") : f.kind as PlaceGroup;
+
+function stageChips(capacity: number): [number, number][] {
+  const steps = [0.05, 0.15, 0.35, 0.6, 0.85, 1].map((k) => Math.round((capacity * k) / 500) * 500 || Math.round(capacity * k));
+  const out: [number, number][] = [];
+  for (let i = 0; i + 1 < steps.length; i++) if (steps[i + 1]! > steps[i]!) out.push([steps[i]!, steps[i + 1]!]);
+  return out;
+}
+
+/** Every place the organizer can enter data for, in the current venue. Parking and Fast Lane are left out. */
+export function manualPlaces(): ManualPlace[] {
+  const stages = STAGES.map((s): ManualPlace => ({ id: STAGE_PREFIX + s.id, name: s.name, group: "stage", measure: "crowd", x: s.x, y: s.y, zoneId: s.zoneId, cap: Math.round(s.capacity * 1.2), chips: stageChips(s.capacity), capacity: s.capacity }));
+  const facilities = FACILITIES.map((f): ManualPlace => { const g = groupOf(f) as Exclude<PlaceGroup, "stage">; return { id: f.id, name: f.short, group: g, measure: "queue", x: f.x, y: f.y, zoneId: f.zoneId, cap: CAP[g], chips: CHIPS[g], facility: f }; });
+  return [...stages, ...facilities];
+}
+export const placeById = (id: string) => manualPlaces().find((p) => p.id === id);
+
+// ---------------------------------------------------------------------------------------------- input
+
+/**
+ * Reads what people type: "200-500", "200 - 500", "1000", "1 000", "1.000", "1,000", "1k-5k", "2,5k", "200–500".
+ * Returns null when it is not a count or a range of counts.
+ */
+export function parseCount(raw: string): number | null {
+  let s = raw.trim().toLowerCase().replace(/\s+/g, "");
+  if (!s) return null;
+  let mult = 1;
+  if (s.endsWith("k")) { mult = 1000; s = s.slice(0, -1); }
+  if (mult === 1) {
+    // thousands separators: 1.000 / 1,000 / 12.500
+    if (/^\d{1,3}([.,]\d{3})+$/.test(s)) s = s.replace(/[.,]/g, "");
+  } else s = s.replace(",", ".");
+  if (!/^\d+(\.\d+)?$/.test(s)) return null;
+  const n = Number(s) * mult;
+  return Number.isFinite(n) ? Math.round(n) : null;
+}
+
+export function parseRange(raw: string): { min: number; max: number } | null {
+  const parts = raw.split(/\s*(?:-|–|—|\.\.|to|pana la|până la)\s*/i).filter((x) => x.trim() !== "");
+  if (raw.trim().startsWith("-")) return null;
+  if (parts.length === 1) { const n = parseCount(parts[0]!); return n === null ? null : { min: n, max: n }; }
+  if (parts.length !== 2) return null;
+  const a = parseCount(parts[0]!), b = parseCount(parts[1]!);
+  if (a === null || b === null) return null;
+  return { min: Math.min(a, b), max: Math.max(a, b) };
+}
+
+export type EntryError = "unknown_place" | "not_a_number" | "negative" | "min_over_max" | "too_many" | "bad_time" | "full";
+export interface EntryInput { placeId: string; min: number; max: number; t: number }
+
+export function validateEntry(input: EntryInput, opts: { now: number; count: number }): EntryError | null {
+  const place = placeById(input.placeId);
+  if (!place) return "unknown_place";
+  if (!Number.isFinite(input.min) || !Number.isFinite(input.max)) return "not_a_number";
+  if (input.min < 0 || input.max < 0) return "negative";
+  if (input.min > input.max) return "min_over_max";
+  if (input.max > place.cap) return "too_many";
+  if (!Number.isFinite(input.t) || input.t < 0 || input.t > 720) return "bad_time";
+  if (opts.count >= MAX_ENTRIES) return "full";
+  return null;
+}
+
+// ---------------------------------------------------------------------------------------------- maths
+
+export function unitsFor(place: ManualPlace, units: Record<string, number>): number {
+  return Math.max(1, units[place.id] ?? place.facility?.servers ?? 1);
+}
+/** people served per minute */
+export function throughput(place: ManualPlace, units: Record<string, number>): number {
+  return unitsFor(place, units) * (place.facility?.serviceRatePerServer ?? 1);
+}
+export const statusForWaitMin = (w: number): FacilityStatus => w < 5 ? "ok" : w <= 15 ? "busy" : "critical";
+/** stage fullness thresholds (share of capacity) mapped to the same three colours */
+export const statusForCrowd = (people: number, capacity: number): FacilityStatus => people / capacity < 0.6 ? "ok" : people / capacity <= 0.9 ? "busy" : "critical";
+
+/** Value of one place at minute t from its entries, or undefined when there is no data yet. */
+export function valueAt(entries: ManualEntry[], t: number): { min: number; max: number; source: ManualSource | "mixed"; lastT: number; upcoming: boolean } | undefined {
+  if (!entries.length) return undefined;
+  const sorted = [...entries].sort((a, b) => a.t - b.t || (a.id < b.id ? -1 : 1));
+  // same minute twice: the one entered last wins
+  const before = sorted.filter((e) => e.t <= t), after = sorted.filter((e) => e.t > t);
+  const prev = before.at(-1), next = after[0];
+  if (!prev) return undefined;
+  if (!next || next.t === prev.t) return { min: prev.min, max: prev.max, source: prev.source, lastT: prev.t, upcoming: !!next };
+  const k = (t - prev.t) / (next.t - prev.t);
+  return { min: Math.round(prev.min + (next.min - prev.min) * k), max: Math.round(prev.max + (next.max - prev.max) * k), source: prev.source === next.source ? prev.source : "mixed", lastT: prev.t, upcoming: true };
+}
+
+export function readPlace(place: ManualPlace, entries: ManualEntry[], t: number, units: Record<string, number>): PlaceReading | undefined {
+  const mine = entries.filter((e) => e.placeId === place.id);
+  const v = valueAt(mine, t);
+  if (!v) return undefined;
+  const mid = Math.round((v.min + v.max) / 2);
+  const earlier = valueAt(mine, t - 10);
+  const prevMid = earlier ? (earlier.min + earlier.max) / 2 : mid;
+  const trend = mid > prevMid * 1.08 + 2 ? "up" : mid < prevMid * 0.92 - 2 ? "down" : "flat";
+  if (place.measure === "crowd") return { placeId: place.id, measure: "crowd", min: v.min, max: v.max, mid, status: statusForCrowd(mid, place.capacity ?? 1), source: v.source, trend, lastT: v.lastT, upcoming: v.upcoming };
+  const rate = throughput(place, units);
+  const round = (x: number) => Math.round(x * 10) / 10;
+  const wait = { lo: round(v.min / rate), mid: round(mid / rate), hi: round(v.max / rate) };
+  return { placeId: place.id, measure: "queue", min: v.min, max: v.max, mid, wait, status: statusForWaitMin(wait.mid), source: v.source, trend, lastT: v.lastT, upcoming: v.upcoming };
+}
+
+export function readAll(state: ManualState, t: number, venueId: VenueId = VENUE_ID): Record<string, PlaceReading> {
+  const entries = state.entries.filter((e) => e.venueId === venueId);
+  const units = state.units[venueId] ?? {};
+  const out: Record<string, PlaceReading> = {};
+  for (const p of manualPlaces()) { const r = readPlace(p, entries, t, units); if (r) out[p.id] = r; }
+  return out;
+}
+
+export function manualView(state: ManualState, t: number, venueId: VenueId = VENUE_ID): ManualView {
+  return { on: state.on, entries: state.entries.filter((e) => e.venueId === venueId), places: readAll(state, t, venueId), units: { ...(state.units[venueId] ?? {}) } };
+}
+
+/** "~50 min" style middle, rounded the way people say it. */
+export const roundWait = (w: number) => w < 1 ? 0 : w < 10 ? Math.round(w) : Math.round(w / 5) * 5;
+
+// ---------------------------------------------------------------------------------------------- alternatives
+
+export interface Alternative { from: string; to: string; toWait: number; fromWait: number; walkMin: number; room: number }
+/** metres per map unit (estimate, same as the heat map) and walking speed at a festival */
+const M_PER_UNIT = 0.5, WALK_M_PER_MIN = 60;
+
+/**
+ * A better place of the same kind for someone stuck at `fromId`: it must save at least 5 min including the walk, and
+ * still have room before it turns yellow, so a pop-up never builds the next queue.
+ */
+export function alternativeFor(fromId: string, places: Record<string, PlaceReading>, units: Record<string, number>, sentTo: Record<string, number> = {}): Alternative | undefined {
+  const from = placeById(fromId), r = places[fromId];
+  if (!from?.facility || !r?.wait || r.status === "ok") return undefined;
+  let best: Alternative | undefined;
+  for (const p of manualPlaces()) {
+    if (p.id === fromId || !p.facility || p.facility.kind !== from.facility.kind || groupOf(p.facility) !== groupOf(from.facility) || p.facility.ticketsAllowed) continue;
+    const pr = places[p.id];
+    if (!pr?.wait) continue; // no data there: we do not send people blind
+    const walkMin = Math.hypot(p.x - from.x, p.y - from.y) * M_PER_UNIT / WALK_M_PER_MIN;
+    const room = Math.floor(5 * throughput(p, units) - pr.mid - (sentTo[p.id] ?? 0));
+    if (room <= 0 || pr.wait.mid + walkMin + 5 > r.wait.mid) continue;
+    const alt = { from: fromId, to: p.id, toWait: pr.wait.mid, fromWait: r.wait.mid, walkMin: Math.round(walkMin), room };
+    if (!best || alt.toWait + alt.walkMin < best.toWait + best.walkMin) best = alt;
+  }
+  return best;
+}
+
+// ---------------------------------------------------------------------------------------------- event buttons
+
+export const EVENT_PEOPLE: Record<EventKind, Record<EventSize, [number, number]>> = {
+  set_ended: { small: [2000, 5000], medium: [5000, 15000], big: [20000, 40000] },
+  gates_open: { small: [1000, 3000], medium: [3000, 8000], big: [8000, 15000] },
+  headliner_start: { small: [2000, 5000], medium: [5000, 15000], big: [20000, 40000] },
+};
+/** Estimates: share of the people the event moves who end up in each kind of line at its peak, split over the nearest N places. */
+const SET_ENDED_SHARE: { group: PlaceGroup; share: number; nearest: number }[] = [
+  { group: "toilet", share: 0.02, nearest: 3 },
+  { group: "bar", share: 0.015, nearest: 3 },
+  { group: "food", share: 0.008, nearest: 2 },
+  { group: "shop", share: 0.004, nearest: 1 },
+  { group: "topup", share: 0.004, nearest: 1 },
+];
+/** minutes after the press -> share of the peak (queues build, peak, drain) */
+const QUEUE_SHAPE: Record<EventKind, [number, number][]> = {
+  set_ended: [[0, 0], [5, 0.6], [10, 1], [20, 0.45], [35, 0]],
+  gates_open: [[0, 0], [5, 0.6], [15, 1], [30, 0.5], [45, 0]],
+  headliner_start: [[0, 0], [3, 0.7], [5, 1], [15, 0.4], [25, 0]],
+};
+
+export interface EventInput { kind: EventKind; size: EventSize; anchorId: string; t: number }
+
+const dist = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
+const near = (anchor: { x: number; y: number }, group: PlaceGroup, n: number) => manualPlaces().filter((p) => p.group === group && (group === "access" || !p.facility?.ticketsAllowed)).sort((a, b) => dist(a, anchor) - dist(b, anchor)).slice(0, n);
+
+/** Entries one button press adds. They are forecasts on top of what each place shows now, and end back at that value. */
+export function eventEntries(input: EventInput, state: ManualState, ids: () => string, venueId: VenueId = VENUE_ID): ManualEntry[] {
+  const anchor = placeById(input.anchorId);
+  if (!anchor) return [];
+  const [pMin, pMax] = EVENT_PEOPLE[input.kind][input.size];
+  const groupId = ids();
+  const now = readAll(state, input.t, venueId);
+  const out: ManualEntry[] = [];
+  const add = (placeId: string, t: number, min: number, max: number, label: string) => out.push({ id: ids(), venueId, placeId, min: Math.max(0, Math.round(min)), max: Math.max(0, Math.round(max)), t: Math.round(t * 10) / 10, source: "button", groupId, groupLabel: label });
+  const label = `${input.kind}|${input.size}|${input.anchorId}`;
+  const wave = (place: ManualPlace, peakMin: number, peakMax: number) => {
+    const base = now[place.id], b0 = base?.min ?? 0, b1 = base?.max ?? 0;
+    const cap = place.cap;
+    for (const [dt, k] of QUEUE_SHAPE[input.kind]) add(place.id, input.t + dt, Math.min(cap, b0 + peakMin * k), Math.min(cap, b1 + peakMax * k), label);
+  };
+
+  if (input.kind === "set_ended" && anchor.group === "stage") {
+    const cur = now[anchor.id];
+    const c0 = Math.min(anchor.cap, cur?.min ?? pMin * 1.3), c1 = Math.min(anchor.cap, cur?.max ?? pMax * 1.3);
+    add(anchor.id, input.t, c0, c1, label);
+    add(anchor.id, input.t + 15, c0 / 3, c1 / 3, label);
+    for (const s of SET_ENDED_SHARE) {
+      const places = near(anchor, s.group, s.nearest);
+      for (const p of places) wave(p, (pMin * s.share) / places.length, (pMax * s.share) / places.length);
+    }
+  } else if (input.kind === "headliner_start" && anchor.group === "stage") {
+    const cur = now[anchor.id];
+    add(anchor.id, input.t, Math.min(anchor.cap, cur?.min ?? pMin * 0.3), Math.min(anchor.cap, cur?.max ?? pMax * 0.3), label);
+    add(anchor.id, input.t + 20, Math.min(anchor.cap, Math.max(cur?.min ?? 0, pMin)), Math.min(anchor.cap, Math.max(cur?.max ?? 0, pMax)), label);
+    for (const p of near(anchor, "access", 2)) if (dist(p, anchor) < 400) wave(p, pMin * 0.002, pMax * 0.002);
+  } else if (input.kind === "gates_open" && (anchor.group === "gate" || anchor.group === "access")) {
+    wave(anchor, pMin * 0.25, pMax * 0.25);
+    // the Golden Circle / VIP accesses fill a little too (short lines, Mihai: at most ~5 min)
+    if (anchor.group === "gate") for (const p of manualPlaces().filter((x) => x.group === "access")) wave(p, pMin * 0.006, pMax * 0.006);
+  } else return [];
+  return out;
+}
+

@@ -107,22 +107,22 @@ const STAGE_CROWD: Record<string, { dx: number; dy: number; sx: number; sy: numb
 };
 const HOTSPOT_RADIUS = { stage: 170, gate: 22, other: 16 } as const;
 
-export function computeDensity(input: { t: number; seed: number; lineup: LineupSlot[]; facilities: FacilityState[]; spots: Iterable<SharedSpot>; prev?: LocationDensity }): LocationDensity {
+export function computeDensity(input: { t: number; seed: number; lineup: LineupSlot[]; facilities: FacilityState[]; spots: Iterable<SharedSpot>; prev?: LocationDensity; /** manual data mode: people per stage from the organizer, no roaming crowd, no noise */ manualStages?: Record<string, number> }): LocationDensity {
+  const manual = input.manualStages;
   const grid = new Float64Array(COLS * ROWS);
   // simulated crowd that shares, as OPT_IN_RATE of the people at each place
   for (const s of STAGES) {
     const shape = STAGE_CROWD[s.id] ?? { dx: 0, dy: 20, sx: 26, sy: 20 };
-    const m = stagePeople(input.lineup, s.id, input.t) * OPT_IN_RATE;
+    const m = (manual ? manual[s.id] ?? 0 : stagePeople(input.lineup, s.id, input.t)) * OPT_IN_RATE;
     // packed front rows close to the stage, a looser crowd behind
     splat(grid, s.x + shape.dx, s.y + shape.dy * 0.55, m * 0.35, shape.sx * 0.5, shape.sy * 0.45);
     splat(grid, s.x + shape.dx, s.y + shape.dy, m * 0.65, shape.sx, shape.sy);
   }
   for (const st of input.facilities) { const f = FACILITIES.find((x) => x.id === st.id); if (f && st.queue > 0) splat(grid, f.x, f.y + 6, st.queue * OPT_IN_RATE * 1.6, 7, 9); }
-  const roaming = roamingLayer();
-  for (let i = 0; i < grid.length; i++) grid[i]! += roaming[i]!;
+  if (!manual) { const roaming = roamingLayer(); for (let i = 0; i < grid.length; i++) grid[i]! += roaming[i]!; }
   // stable within a festival minute, so the map breathes instead of flickering
   const rng = mulberry32(input.seed * 7919 + Math.floor(input.t));
-  for (let i = 0; i < grid.length; i++) grid[i] = grid[i]! > 0.5 ? Math.max(0, Math.round(grid[i]! * (1 + 0.06 * gaussian(rng)))) : 0;
+  for (let i = 0; i < grid.length; i++) grid[i] = grid[i]! > 0.5 ? Math.max(0, Math.round(grid[i]! * (manual ? 1 : 1 + 0.06 * gaussian(rng)))) : 0;
   // real phones that opted in
   let realDevices = 0;
   for (const spot of input.spots) {

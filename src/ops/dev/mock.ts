@@ -84,6 +84,7 @@ export function useMockOpsPulse() {
     approvePlanBMessage: (index: number) => setWorld(w => ({ ...w, planB: { ...w.planB!, messages: w.planB!.messages.map((m, i) => i === index ? { ...m, approved: true } : m) } })),
     sendPlanB: () => setWorld(w => ({ ...w, planB: { ...w.planB!, status: "sent" }, recentFeed: [{ id: `planb-${Date.now()}`, at: w.clock.t, type: "planb", text: "Plan B trimis · notificările au fost expediate" }, ...w.recentFeed] })),
     updateWheel, runAb: (_kind: "toilet" | "bar" | "gate") => {}, demo, setVenue: (id: VenueId) => { if (setVenue(id)) setWorld(createMockWorld()); }, report: async () => report,
+    manual: { add: async () => ({ ok: false, error: "offline" }), remove: () => {}, reset: () => {}, event: async (): Promise<{ ok: boolean; count?: number; groupId?: string; error?: string }> => ({ ok: false, error: "offline" }), setMode: () => {}, setUnits: () => {}, importData: async (): Promise<{ ok: boolean; count?: number }> => ({ ok: false }) },
   };
 }
 

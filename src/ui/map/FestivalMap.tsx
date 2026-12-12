@@ -7,7 +7,8 @@ import { useEffect, useId, useMemo, useRef, useState, type PointerEvent as React
 import { Beer, Coffee, CreditCard, Crown, DoorOpen, Dumbbell, FerrisWheel, Handshake, Info, Lock, Minus, Music, Plus, Recycle, Rotate3d, Search, Shield, Shirt, ShoppingBasket, Toilet, TrainFront, Cross, Utensils, X, Maximize2 } from "lucide-react";
 import type { ActiveRedirect, FacilityState, IncidentCluster, Lang, L10n, LocationDensity, Poi, PoiCategory, VenueId } from "@shared/types";
 import { FACILITIES, LINEUP, MAP_H, MAP_W, POIS, SITE_VIEW, STAGES, VENUES } from "@shared/venue";
-import { DENSITY_COLORS, CrowdMeter, areaCrowd, facilityCrowd, stageCrowd } from "./crowd";
+import { DENSITY_COLORS, CrowdMeter, areaCrowd, facilityCrowd, manualCrowd, stageCrowd } from "./crowd";
+import type { PlaceReading } from "@shared/engine/manual";
 import { useVenue } from "@/lib/useVenue";
 import { BaseMap, PALETTES } from "./basemap";
 
@@ -110,9 +111,15 @@ export interface FestivalMapProps {
   highlight?: string[];
   /** Ops: aggregated opt-in locations, drawn as a blurred heat layer under the markers. Counts per cell only. */
   density?: LocationDensity;
+  /** Manual data mode: readings from the organizer's entries. Places without one are drawn grey, "no data". */
+  manual?: Record<string, PlaceReading>;
+  /** Phone, manual mode: "I'm here" on a tapped place (drives the wait pop-up). */
+  hereId?: string | null;
+  onHere?: (placeId: string | null) => void;
 }
 
-export function FestivalMap({ facilities, selected, onPick, lang = "ro", variant = "ops", clusters = [], festivalMinute, socialProof, onInfoClose, heat = true, compact = false, className, insets = {}, showBadge = true, redirects = [], highlight = [], density }: FestivalMapProps) {
+export function FestivalMap({ facilities, selected, onPick, lang = "ro", variant = "ops", clusters = [], festivalMinute, socialProof, onInfoClose, heat = true, compact = false, className, insets = {}, showBadge = true, redirects = [], highlight = [], density, manual, hereId, onHere }: FestivalMapProps) {
+  const noData = (id: string) => !!manual && !manual[id];
   const blurId = `density-blur-${useId().replace(/:/g, "")}`;
   const venue = useVenue();
   const palette = PALETTES[venue];
@@ -236,7 +243,7 @@ export function FestivalMap({ facilities, selected, onPick, lang = "ro", variant
             </g>
           </g>}
           {/* live heat */}
-          {heat && facilities.map((f) => { const m = FACILITIES.find((x) => x.id === f.id); return m && f.waitMin > 3 && f.status !== "closed" ? <circle key={`h${f.id}`} cx={m.x} cy={m.y} r={28 + f.waitMin * 4} fill={waitColor(f.waitMin)} opacity={.22} style={{ mixBlendMode: dark ? "screen" : "multiply" }}/> : null; })}
+          {heat && facilities.map((f) => { const m = FACILITIES.find((x) => x.id === f.id); return m && !noData(f.id) && f.waitMin > 3 && f.status !== "closed" ? <circle key={`h${f.id}`} cx={m.x} cy={m.y} r={28 + f.waitMin * 4} fill={waitColor(f.waitMin)} opacity={.22} style={{ mixBlendMode: dark ? "screen" : "multiply" }}/> : null; })}
           {/* phone redirects the organizer sent (ops) */}
           {redirects.flatMap((r) => r.shares.map((sh) => { const a = FACILITIES.find((x) => x.id === r.fromFacilityId), b = FACILITIES.find((x) => x.id === sh.facilityId); if (!a || !b) return null; const mx = (a.x + b.x) / 2, my = Math.min(a.y, b.y) - 60; return <path key={`arc${r.fromFacilityId}${sh.facilityId}`} d={`M${a.x} ${a.y} Q${mx} ${my} ${b.x} ${b.y}`} fill="none" stroke="var(--color-info)" strokeWidth={u(1.5 + sh.share * 3)} strokeDasharray={`${u(6)} ${u(5)}`}><animate attributeName="stroke-dashoffset" from={u(22)} to="0" dur="1s" repeatCount="indefinite"/></path>; }))}
           {/* open incident clusters (ops) */}
@@ -255,7 +262,7 @@ export function FestivalMap({ facilities, selected, onPick, lang = "ro", variant
               : Icon ? <Icon x={i.x - r * .62} y={i.y - r * .62} width={r * 1.24} height={r * 1.24} color={palette.markerText} strokeWidth={2.4} pointerEvents="none"/> : null}
           </g>; })}
           {/* live facilities: queue bubbles */}
-          {FACILITIES.map((m) => { const f = states[m.id]; const it = items.find((i) => i.id === m.id && i.kind === "facility")!; if (!f || !visible(it)) return null; const Icon = ICONS[it.cat]; const r = u(Math.max(10, Math.min(22, 9 + Math.sqrt(f.waitMin) * 3)) * (variant === "phone" ? 1.05 : 1)); const sel = selected === m.id; const closed = f.status === "closed"; const hit = q && matches.includes(it); return <g key={m.id} onClick={clickable(() => onPick ? onPick(m.id) : setInfo(it))} className="cursor-pointer">
+          {FACILITIES.map((m) => { const f = states[m.id]; const it = items.find((i) => i.id === m.id && i.kind === "facility")!; if (!f || !visible(it)) return null; const Icon = ICONS[it.cat]; const r = u(Math.max(10, Math.min(22, 9 + Math.sqrt(f.waitMin) * 3)) * (variant === "phone" ? 1.05 : 1)); const sel = selected === m.id; const closed = f.status === "closed"; const hit = q && matches.includes(it); if (noData(m.id)) return <g key={m.id} onClick={clickable(() => onPick ? onPick(m.id) : setInfo(it))} className="cursor-pointer" opacity={sel || hit ? 1 : .55}><circle cx={m.x} cy={m.y} r={u(8)} fill="#4b5563" stroke={sel || hit ? (dark ? "#39ff14" : palette.accent) : "#cbd5e1"} strokeWidth={u(sel || hit ? 3 : 1.2)}/>{Icon && <Icon x={m.x - u(4.6)} y={m.y - u(4.6)} width={u(9.2)} height={u(9.2)} color="#e5e7eb" strokeWidth={2.4} pointerEvents="none"/>}</g>; return <g key={m.id} onClick={clickable(() => onPick ? onPick(m.id) : setInfo(it))} className="cursor-pointer">
             {f.status !== "ok" && !closed && <circle cx={m.x} cy={m.y} r={r} fill="none" stroke={waitColor(f.waitMin)} strokeWidth={u(2)}><animate attributeName="r" values={`${r};${r + u(14)}`} dur={f.status === "critical" ? "1.2s" : "2.4s"} repeatCount="indefinite"/><animate attributeName="opacity" values=".9;0" dur={f.status === "critical" ? "1.2s" : "2.4s"} repeatCount="indefinite"/></circle>}
             <circle cx={m.x} cy={m.y} r={r} fill={closed ? "#555" : waitColor(f.waitMin)} stroke={sel || hit ? (dark ? "#39ff14" : palette.accent) : "#fff"} strokeWidth={u(sel || hit ? 3.5 : 2)}/>
             {Icon && <Icon x={m.x - r * .55} y={m.y - r * .55} width={r * 1.1} height={r * 1.1} color="#111" strokeWidth={2.4} pointerEvents="none"/>}
@@ -267,7 +274,7 @@ export function FestivalMap({ facilities, selected, onPick, lang = "ro", variant
           text never goes through the 3D transform or the zoom, so it stays sharp and the same size at every zoom. */}
       <svg className="pointer-events-none absolute inset-0 block h-full w-full" style={{ overflow: "hidden", textRendering: "geometricPrecision" }} aria-hidden="true">
         {poiShown.filter((i) => showPoiLabels || (q && matches.includes(i)) || info?.id === i.id).map((i) => { const p = project(i.x, i.y); const hit = q && matches.includes(i); return <text key={`l${i.id}`} x={p.x} y={p.y + (variant === "phone" ? 9 : 8) * (hit ? 1.5 : 1) * p.k + 11} fontSize={10.5} fontWeight={600} textAnchor="middle" fill={palette.text} stroke={palette.ground} strokeWidth={3} strokeLinejoin="round" paintOrder="stroke">{i.label?.[lang] ?? i.name}</text>; })}
-        {FACILITIES.map((m) => { const f = states[m.id]; const it = items.find((i) => i.id === m.id && i.kind === "facility")!; if (!f || !visible(it)) return null; const sel = selected === m.id; const closed = f.status === "closed"; const hit = q && matches.includes(it); if (!(showFacilityLabels || sel || hit || f.status === "critical" || closed)) return null; const p = project(m.x, m.y); const r = Math.max(10, Math.min(22, 9 + Math.sqrt(f.waitMin) * 3)) * (variant === "phone" ? 1.05 : 1); return <text key={`l${m.id}`} x={p.x} y={p.y + r * p.k + 12} fontSize={variant === "phone" ? 11.5 : 11} fontWeight={700} textAnchor="middle" fill={palette.text} stroke={palette.ground} strokeWidth={3.2} strokeLinejoin="round" paintOrder="stroke">{m.short} · {closed ? "×" : f.waitMin < 1 ? UI.free[lang] : `${Math.round(f.waitMin)}′`}</text>; })}
+        {FACILITIES.map((m) => { const f = states[m.id]; const it = items.find((i) => i.id === m.id && i.kind === "facility")!; if (!f || !visible(it)) return null; const sel = selected === m.id; const closed = f.status === "closed"; const hit = q && matches.includes(it); if (noData(m.id) && !sel) return null; if (!(showFacilityLabels || sel || hit || f.status === "critical" || closed)) return null; const p = project(m.x, m.y); const r = Math.max(10, Math.min(22, 9 + Math.sqrt(f.waitMin) * 3)) * (variant === "phone" ? 1.05 : 1); return <text key={`l${m.id}`} x={p.x} y={p.y + r * p.k + 12} fontSize={variant === "phone" ? 11.5 : 11} fontWeight={700} textAnchor="middle" fill={palette.text} stroke={palette.ground} strokeWidth={3.2} strokeLinejoin="round" paintOrder="stroke">{m.short} · {noData(m.id) ? "–" : closed ? "×" : f.waitMin < 1 ? UI.free[lang] : `${Math.round(f.waitMin)}′`}</text>; })}
         {/* busiest places by shared locations (ops): a number and people/m², never who */}
         {density && !compact && density.hotspots.slice(0, 7).map((h) => { const p = project(h.x, h.y); const y = p.y - (h.kind === "stage" ? 30 : 24 * p.k + 6); const loc = lang === "en" ? "en-GB" : "ro-RO"; const label = `~${h.estimated.toLocaleString(loc)} · ${h.peakPpm.toLocaleString(loc)}/m²`; const w = label.length * 6.1 + 22; return <g key={`hs${h.id}`} data-testid="density-hotspot">
           <rect x={p.x - w / 2} y={y - 10} width={w} height={20} rx={10} fill="rgba(8,10,20,.82)" stroke={DENSITY_COLORS[h.level]} strokeWidth={1.4}/>
@@ -302,11 +309,11 @@ export function FestivalMap({ facilities, selected, onPick, lang = "ro", variant
       </div>
     </div>}
     {/* tap-for-info card */}
-    {info && <InfoCard item={info} lang={lang} dark={dark} live={states[info.id]} states={states} t={festivalMinute} proof={socialProof?.[info.id]} onClose={closeInfo} venue={venue} bottom={(compact ? 8 : searchOpen ? 92 : 50) + I.bottom - 8}/>}
+    {info && <InfoCard item={info} lang={lang} dark={dark} live={states[info.id]} states={states} t={festivalMinute} proof={socialProof?.[info.id]} onClose={closeInfo} venue={venue} bottom={(compact ? 8 : searchOpen ? 92 : 50) + I.bottom - 8} manual={manual} hereId={hereId} onHere={onHere}/>}
   </div>;
 }
 
-function InfoCard({ item, lang, dark, live, states, t, proof, onClose, venue, bottom }: { item: Item; lang: Lang; dark: boolean; live?: LiveFacility; states: Record<string, LiveFacility>; t?: number; proof?: number; onClose: () => void; venue: VenueId; bottom: number }) {
+function InfoCard({ item, lang, dark, live, states, t, proof, onClose, venue, bottom, manual, hereId, onHere }: { item: Item; lang: Lang; dark: boolean; live?: LiveFacility; states: Record<string, LiveFacility>; t?: number; proof?: number; onClose: () => void; venue: VenueId; bottom: number; manual?: Record<string, PlaceReading>; hereId?: string | null; onHere?: (placeId: string | null) => void }) {
   const stage = item.kind === "stage" ? STAGES.find((s) => s.id === item.id) : undefined;
   const facility = item.kind === "facility" ? FACILITIES.find((f) => f.id === item.id) : undefined;
   const poi = item.kind === "poi" ? POIS.find((p) => p.id === item.id) : undefined;
@@ -318,9 +325,12 @@ function InfoCard({ item, lang, dark, live, states, t, proof, onClose, venue, bo
       <div className="min-w-0"><p className="text-[10px] font-bold uppercase tracking-widest opacity-60">{CAT_LABEL[item.cat][lang]}{item.code ? ` · ${UI.code[lang]}: ${item.code}` : ""}</p><h3 className="mt-0.5 text-[15px] font-bold leading-tight">{item.label?.[lang] ?? item.name}</h3></div>
       <button onClick={onClose} aria-label="close" className="grid h-7 w-7 shrink-0 place-items-center opacity-70"><X size={15}/></button>
     </div>
-    {(() => { const crowd = live ? facilityCrowd(item.id, live, lang, proof) : stage && t !== undefined ? stageCrowd(stage.id, t, lang) : !stage && Object.keys(states).length ? areaCrowd(item.x, item.y, states, lang) : null; return crowd && <CrowdMeter crowd={crowd} lang={lang} dark={dark}/>; })()}
+    {(() => { if (manual && (facility || stage)) return <CrowdMeter crowd={manualCrowd(manual[facility ? facility.id : `stage:${stage!.id}`], lang, stage?.capacity)} lang={lang} dark={dark}/>; const crowd = live ? facilityCrowd(item.id, live, lang, proof) : stage && t !== undefined ? stageCrowd(stage.id, t, lang) : !stage && Object.keys(states).length ? areaCrowd(item.x, item.y, states, lang) : null; return crowd && <CrowdMeter crowd={crowd} lang={lang} dark={dark}/>; })()}
+    {onHere && facility && <button onClick={() => onHere(hereId === facility.id ? null : facility.id)} className={`mt-2 min-h-10 w-full rounded-md border text-[13px] font-bold ${hereId === facility.id ? "border-transparent bg-[var(--color-neon)] text-[var(--color-on-neon)]" : dark ? "border-white/25" : "border-black/20"}`}>{hereId === facility.id ? HERE.on[lang] : HERE.set[lang]}</button>}
     {allowed && <p className="mt-1 text-[11.5px] opacity-80">{UI.tickets[lang]}: {allowed.map((t) => t.replace("UVIP_GOLDEN", "Ultra VIP + Golden Circle").replace("UVIP", "Ultra VIP").replace("GOLDEN", "Golden Circle")).join(", ")}</p>}
     {item.detail && <p className="mt-1.5 text-[11.5px] leading-snug opacity-80">{item.detail}</p>}
     {sets.length > 0 && <ul className="mt-2 space-y-0.5 text-[12px]">{sets.map((x) => <li key={x.id} className="flex justify-between gap-2"><span className="truncate font-semibold">{x.artist}</span><span className="shrink-0 font-mono opacity-70">{hhmm(x.start)}–{hhmm(x.end)}</span></li>)}<li className="pt-1 text-[10px] opacity-55">{venue === "beach_please" ? "Beach, Please! 2027" : "NIBIRU 2026"} · {UI.estimated[lang]} (ore)</li></ul>}
   </div>;
 }
+
+const HERE = { set: { ro: "Sunt aici", en: "I'm here", bg: "Тук съм", hu: "Itt vagyok" }, on: { ro: "Ești aici · apasă ca să oprești", en: "You're here · tap to stop", bg: "Тук сте · докоснете за спиране", hu: "Itt vagy · koppints a leállításhoz" } } as const;

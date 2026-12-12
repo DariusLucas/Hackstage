@@ -105,7 +105,7 @@ export function useMockPublicPulse(): PublicPulse {
     return { ok: true as const, result, prize };
   }, []);
   const feed = "sim" as const;
-  const value = useMemo<PublicPulse>(() => ({ ready: true, feed, connected, state, question, dismissQuestion, report, lastAck, closures, recommendations, notices: state.notices, outboxCount, spin, updateProfile, onboarded: me.consentOps, venueId, liveVenueId: null, chooseVenue, here: () => {} }), [venueId, chooseVenue, state, question, dismissQuestion, report, lastAck, closures, recommendations, outboxCount, spin, updateProfile, me, feed, connected]);
+  const value = useMemo<PublicPulse>(() => ({ ready: true, feed, connected, state, question, dismissQuestion, report, lastAck, closures, recommendations, notices: state.notices, outboxCount, spin, updateProfile, onboarded: me.consentOps, venueId, liveVenueId: null, chooseVenue, here: () => {}, crowdReport: async () => ({ ok: false as const, error: "offline" }) }), [venueId, chooseVenue, state, question, dismissQuestion, report, lastAck, closures, recommendations, outboxCount, spin, updateProfile, me, feed, connected]);
   return value;
 }
 

@@ -70,8 +70,18 @@ function fitView(base: View, aspect: number): View {
   if (h < base.h) { h = base.h; w = h / aspect; }
   return { x: cx - w / 2, y: cy - h / 2, w, h };
 }
-const clampView = (v: View): View => {
-  const w = Math.min(Math.max(v.w, 160), MAP_W * 1.1), h = v.h * (w / v.w);
+/** Deepest zoom, in screen px per map unit: past this the drawing is just blown up, so we stop here. */
+const MAX_PX_PER_UNIT = 2.5;
+/**
+ * The SVG is drawn a bit larger than its box so the 3D tilt never shows a bare edge. It must stay a bounded box
+ * (no overflow: visible): a 3D-transformed layer with a huge paint area is rasterised at low resolution by the
+ * browser, which is what made the zoomed map and its text blurry.
+ */
+const BLEED = { x: .15, top: .15, bottom: .1 };
+/** The 3D tilt, shared by the CSS transform and by `project`, which places the flat label layer on top of it. */
+const TILT = { deg: 18, rad: 18 * Math.PI / 180, scale: 1.09, shiftY: -.02, originX: .5, originY: .6, perspective: 1400 };
+const clampView = (v: View, minW = 160): View => {
+  const w = Math.min(Math.max(v.w, minW), MAP_W * 1.1), h = v.h * (w / v.w);
   const x = Math.min(Math.max(v.x, -w * .3), MAP_W - w * .7), y = Math.min(Math.max(v.y, -h * .3), MAP_H - h * .7);
   return { x, y, w, h };
 };
@@ -115,7 +125,7 @@ export function FestivalMap({ facilities, selected, onPick, lang = "ro", variant
   // keep the camera aspect equal to the container
   useEffect(() => {
     const el = host.current; if (!el) return;
-    const ro = new ResizeObserver(([e]) => { const r = e!.contentRect; if (r.width > 0 && r.height > 0) { setSize({ w: r.width, h: r.height }); setView((v) => clampView(fitView({ ...v, h: v.w * (r.height / r.width) }, r.height / r.width))); } });
+    const ro = new ResizeObserver(([e]) => { const r = e!.contentRect; if (r.width > 0 && r.height > 0) { setSize({ w: r.width, h: r.height }); setView((v) => clampView(fitView({ ...v, h: v.w * (r.height / r.width) }, r.height / r.width), r.width / MAX_PX_PER_UNIT)); } });
     ro.observe(el); return () => ro.disconnect();
   }, []);
   // a new layout recentres the camera
@@ -145,26 +155,39 @@ export function FestivalMap({ facilities, selected, onPick, lang = "ro", variant
     if (onPick || !selected) return;
     const it = items.find((i) => i.id === selected); if (!it) return;
     setInfo(it);
-    setView((v) => clampView({ ...v, x: it.x - v.w / 2, y: it.y - v.h * .2 }));
+    setView((v) => clampView({ ...v, x: it.x - v.w / 2, y: it.y - v.h * .2 }, minW));
   }, [selected]); // eslint-disable-line react-hooks/exhaustive-deps
   const closeInfo = () => { setInfo(null); onInfoClose?.(); };
 
   const pxPerUnit = size.w / view.w;
+  const minW = size.w / MAX_PX_PER_UNIT;
+  const atMaxZoom = view.w <= minW * 1.001;
   const u = (px: number) => px / pxPerUnit; // screen px -> map units
   const showFacilityLabels = pxPerUnit > 1;
   const showPoiLabels = pxPerUnit > 1.25;
   // the legend's small places (numbered stalls, partners, shops...) appear once zoomed in, or when searched
   const showMinorPois = pxPerUnit > .95;
   const MAJOR: PoiCategory[] = ["vip", "medical", "entrance", "info", "transport", "safety"];
+  const poiShown = items.filter((i) => i.kind === "poi" && visible(i) && (showMinorPois || MAJOR.includes(i.cat) || (q && matches.includes(i)) || info?.id === i.id));
+  /** Map point -> screen px inside the map box, through the same 3D tilt the map layer uses (k = local scale). */
+  const project = (mx: number, my: number) => {
+    const lx = (mx - view.x) * pxPerUnit, ly = (my - view.y) * pxPerUnit;
+    if (!tilt) return { x: lx, y: ly, k: 1 };
+    const { w: W, h: H } = size, ox = W * TILT.originX, oy = H * TILT.originY;
+    const x = (lx - ox) * TILT.scale, y0 = (ly - oy + TILT.shiftY * H) * TILT.scale;
+    const X = x + ox, Y = y0 * Math.cos(TILT.rad) + oy, Z = y0 * Math.sin(TILT.rad), f = TILT.perspective / (TILT.perspective - Z);
+    return { x: W / 2 + (X - W / 2) * f, y: H / 2 + (Y - H / 2) * f, k: TILT.scale * f };
+  };
   const I = { top: insets.top ?? 8, right: insets.right ?? 8, bottom: insets.bottom ?? 8, left: insets.left ?? 8 };
 
   // fly to first search match
-  useEffect(() => { const m = matches[0]; if (!m) return; setView((v) => clampView({ ...v, x: m.x - v.w / 2, y: m.y - v.h / 2 })); }, [matches]);
+  useEffect(() => { const m = matches[0]; if (!m) return; setView((v) => clampView({ ...v, x: m.x - v.w / 2, y: m.y - v.h / 2 }, minW)); }, [matches]);
 
   const zoomAt = (factor: number, cx?: number, cy?: number) => setView((v) => {
     const px = cx ?? v.x + v.w / 2, py = cy ?? v.y + v.h / 2;
-    const w = Math.min(Math.max(v.w * factor, 160), MAP_W * 1.1), k = w / v.w;
-    return clampView({ x: px - (px - v.x) * k, y: py - (py - v.y) * k, w, h: v.h * k });
+    const w = Math.min(Math.max(v.w * factor, minW), MAP_W * 1.1), k = w / v.w;
+    if (k === 1) return v;
+    return clampView({ x: px - (px - v.x) * k, y: py - (py - v.y) * k, w, h: v.h * k }, minW);
   });
   const toMap = (clientX: number, clientY: number) => { const r = host.current!.getBoundingClientRect(); return { x: view.x + (clientX - r.left) / pxPerUnit, y: view.y + (clientY - r.top) / pxPerUnit }; };
 
@@ -176,7 +199,7 @@ export function FestivalMap({ facilities, selected, onPick, lang = "ro", variant
     drag.current.moved += Math.abs(dx) + Math.abs(dy);
     if (drag.current.moved > 4 && pointers.current.size === 1) (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
     if (pointers.current.size >= 2) { const d = dist(); if (drag.current.pinch && d) { const c = [...pointers.current.values()]; const mid = toMap((c[0]!.x + c[1]!.x) / 2, (c[0]!.y + c[1]!.y) / 2); zoomAt(drag.current.pinch / d, mid.x, mid.y); drag.current.pinch = d; } return; }
-    setView((v) => clampView({ ...v, x: v.x - dx / pxPerUnit, y: v.y - dy / pxPerUnit / (tilt ? .82 : 1) }));
+    setView((v) => clampView({ ...v, x: v.x - dx / pxPerUnit, y: v.y - dy / pxPerUnit / (tilt ? .82 : 1) }, minW));
   };
   const onPointerUp = (e: ReactPointerEvent) => { pointers.current.delete(e.pointerId); if (pointers.current.size === 0) window.setTimeout(() => { drag.current = null; }, 0); };
   const clickable = (fn: () => void) => (e: React.MouseEvent) => { e.stopPropagation(); if ((drag.current?.moved ?? 0) > 6) return; fn(); };
@@ -193,10 +216,10 @@ export function FestivalMap({ facilities, selected, onPick, lang = "ro", variant
   const layout = VENUES[venue];
 
   return <div className={`relative h-full w-full overflow-hidden rounded-md ${className ?? ""}`} style={{ background: palette.night ? `linear-gradient(rgba(0,0,0,${palette.night * 1.6}), rgba(0,0,0,${palette.night * 1.6})), ${palette.outside}` : palette.outside }}>
-    <div ref={host} className="absolute inset-0 touch-none select-none" style={{ perspective: tilt ? 1400 : undefined, cursor: "grab" }}
+    <div ref={host} className="absolute inset-0 touch-none select-none" style={{ perspective: tilt ? TILT.perspective : undefined, cursor: "grab" }}
       onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp} onClick={() => { if (info) closeInfo(); }}>
-      <div className="absolute inset-0 transition-transform duration-500" style={{ transform: tilt ? "rotateX(18deg) scale(1.09) translateY(-2%)" : "none", transformOrigin: "50% 60%" }}>
-        <svg viewBox={`${view.x} ${view.y} ${view.w} ${view.h}`} preserveAspectRatio="xMidYMid meet" className="block h-full w-full" style={{ overflow: "visible" }} role="img" aria-label={`${layout.name} · map`}>
+      <div className="absolute inset-0" style={{ transform: tilt ? `rotateX(${TILT.deg}deg) scale(${TILT.scale}) translateY(${TILT.shiftY * 100}%)` : "none", transformOrigin: `${TILT.originX * 100}% ${TILT.originY * 100}%` }}>
+        <svg viewBox={`${view.x - view.w * BLEED.x} ${view.y - view.h * BLEED.top} ${view.w * (1 + 2 * BLEED.x)} ${view.h * (1 + BLEED.top + BLEED.bottom)}`} preserveAspectRatio="xMidYMid meet" className="absolute block" style={{ left: `${-BLEED.x * 100}%`, right: `${-BLEED.x * 100}%`, top: `${-BLEED.top * 100}%`, bottom: `${-BLEED.bottom * 100}%`, width: `${(1 + 2 * BLEED.x) * 100}%`, height: `${(1 + BLEED.top + BLEED.bottom) * 100}%`, overflow: "hidden", textRendering: "geometricPrecision" }} role="img" aria-label={`${layout.name} · map`}>
           <BaseMap venue={venue}/>
           {/* live heat */}
           {heat && facilities.map((f) => { const m = FACILITIES.find((x) => x.id === f.id); return m && f.waitMin > 3 && f.status !== "closed" ? <circle key={`h${f.id}`} cx={m.x} cy={m.y} r={28 + f.waitMin * 4} fill={waitColor(f.waitMin)} opacity={.22} style={{ mixBlendMode: dark ? "screen" : "multiply" }}/> : null; })}
@@ -207,17 +230,10 @@ export function FestivalMap({ facilities, selected, onPick, lang = "ro", variant
           {/* set-end shockwave */}
           {shock && (() => { const s = STAGES.find((x) => x.id === shock.stageId); return s ? <circle key={shock.key} cx={s.x} cy={s.y} r={10} fill="none" stroke={dark ? "#39ff14" : "#e5007e"} strokeWidth={u(2)}><animate attributeName="r" from="10" to="320" dur="2s" fill="freeze"/><animate attributeName="opacity" from="1" to="0" dur="2s" fill="freeze"/></circle> : null; })()}
           {/* static points from the legend */}
-          {items.filter((i) => i.kind === "poi" && visible(i) && (showMinorPois || MAJOR.includes(i.cat) || (q && matches.includes(i)) || info?.id === i.id)).map((i) => { const Icon = ICONS[i.cat]; const r = u(variant === "phone" ? 9 : 8); const hit = q && matches.includes(i); return <g key={i.id} onClick={clickable(() => setInfo(i))} className="cursor-pointer">
+          {poiShown.map((i) => { const Icon = ICONS[i.cat]; const r = u(variant === "phone" ? 9 : 8); const hit = q && matches.includes(i); return <g key={i.id} onClick={clickable(() => setInfo(i))} className="cursor-pointer">
             <circle cx={i.x} cy={i.y} r={r * (hit ? 1.5 : 1)} fill={i.cat === "partner" || i.cat === "vip" ? palette.accent : palette.marker} stroke={hit ? palette.golden : "#fff"} strokeWidth={u(hit ? 2.5 : 1.2)}/>
             {i.code ? <text x={i.x} y={i.y + r * .38} fontSize={r * (i.code.length > 1 ? .95 : 1.15)} fontWeight={700} textAnchor="middle" fill={palette.markerText} pointerEvents="none">{i.code}</text>
               : Icon ? <Icon x={i.x - r * .62} y={i.y - r * .62} width={r * 1.24} height={r * 1.24} color={palette.markerText} strokeWidth={2.4} pointerEvents="none"/> : null}
-            {(showPoiLabels || hit || info?.id === i.id) && <text x={i.x} y={i.y + r + u(11)} fontSize={u(10.5)} fontWeight={600} textAnchor="middle" fill={palette.text} stroke={palette.ground} strokeWidth={u(3)} paintOrder="stroke" pointerEvents="none">{i.label?.[lang] ?? i.name}</text>}
-          </g>; })}
-          {/* stages */}
-          {STAGES.map((s) => { const it = items.find((i) => i.kind === "stage" && i.id === s.id)!; if (!visible(it)) return null; const playing = LINEUP.some((x) => x.stageId === s.id && festivalMinute !== undefined && x.start <= festivalMinute && x.end > festivalMinute); const named = pxPerUnit > .5 || info?.id === s.id; const fs = u(compact ? 11 : 12.5); const w = named ? s.name.length * fs * .66 + u(34) : u(26); return <g key={s.id} onClick={clickable(() => setInfo(it))} className="cursor-pointer">
-            <rect x={s.x - w / 2} y={s.y - u(13)} width={w} height={u(26)} rx={u(13)} fill={palette.buildingDark} stroke={playing ? (dark ? "#39ff14" : palette.golden) : "#fff"} strokeWidth={u(playing ? 2.5 : 1.2)}/>
-            <circle cx={s.x - w / 2 + u(13)} cy={s.y} r={u(9)} fill={palette.accent}/><text x={s.x - w / 2 + u(13)} y={s.y + u(3.8)} fontSize={u(11)} fontWeight={800} textAnchor="middle" fill="#fff">{s.code}</text>
-            {named && <text x={s.x - w / 2 + u(26)} y={s.y + u(4.3)} fontSize={fs} fontWeight={700} fill="#fff">{s.name}</text>}
           </g>; })}
           {/* live facilities: queue bubbles */}
           {FACILITIES.map((m) => { const f = states[m.id]; const it = items.find((i) => i.id === m.id && i.kind === "facility")!; if (!f || !visible(it)) return null; const Icon = ICONS[it.cat]; const r = u(Math.max(10, Math.min(22, 9 + Math.sqrt(f.waitMin) * 3)) * (variant === "phone" ? 1.05 : 1)); const sel = selected === m.id; const closed = f.status === "closed"; const hit = q && matches.includes(it); return <g key={m.id} onClick={clickable(() => onPick ? onPick(m.id) : setInfo(it))} className="cursor-pointer">
@@ -225,17 +241,28 @@ export function FestivalMap({ facilities, selected, onPick, lang = "ro", variant
             <circle cx={m.x} cy={m.y} r={r} fill={closed ? "#555" : waitColor(f.waitMin)} stroke={sel || hit ? (dark ? "#39ff14" : palette.accent) : "#fff"} strokeWidth={u(sel || hit ? 3.5 : 2)}/>
             {Icon && <Icon x={m.x - r * .55} y={m.y - r * .55} width={r * 1.1} height={r * 1.1} color="#111" strokeWidth={2.4} pointerEvents="none"/>}
             {closed && <path d={`M${m.x - r * .6} ${m.y - r * .6} L${m.x + r * .6} ${m.y + r * .6} M${m.x + r * .6} ${m.y - r * .6} L${m.x - r * .6} ${m.y + r * .6}`} stroke="var(--color-crit)" strokeWidth={u(3)}/>}
-            {(showFacilityLabels || sel || hit || f.status === "critical" || f.status === "closed") && <text x={m.x} y={m.y + r + u(12)} fontSize={u(variant === "phone" ? 11.5 : 11)} fontWeight={700} textAnchor="middle" fill={palette.text} stroke={palette.ground} strokeWidth={u(3.2)} paintOrder="stroke" pointerEvents="none">{m.short} · {closed ? "×" : f.waitMin < 1 ? UI.free[lang] : `${Math.round(f.waitMin)}′`}</text>}
           </g>; })}
         </svg>
       </div>
+      {/* Labels and stage names are drawn flat on top, at the tilted map's projected positions, in screen pixels:
+          text never goes through the 3D transform or the zoom, so it stays sharp and the same size at every zoom. */}
+      <svg className="pointer-events-none absolute inset-0 block h-full w-full" style={{ overflow: "hidden", textRendering: "geometricPrecision" }} aria-hidden="true">
+        {poiShown.filter((i) => showPoiLabels || (q && matches.includes(i)) || info?.id === i.id).map((i) => { const p = project(i.x, i.y); const hit = q && matches.includes(i); return <text key={`l${i.id}`} x={p.x} y={p.y + (variant === "phone" ? 9 : 8) * (hit ? 1.5 : 1) * p.k + 11} fontSize={10.5} fontWeight={600} textAnchor="middle" fill={palette.text} stroke={palette.ground} strokeWidth={3} strokeLinejoin="round" paintOrder="stroke">{i.label?.[lang] ?? i.name}</text>; })}
+        {FACILITIES.map((m) => { const f = states[m.id]; const it = items.find((i) => i.id === m.id && i.kind === "facility")!; if (!f || !visible(it)) return null; const sel = selected === m.id; const closed = f.status === "closed"; const hit = q && matches.includes(it); if (!(showFacilityLabels || sel || hit || f.status === "critical" || closed)) return null; const p = project(m.x, m.y); const r = Math.max(10, Math.min(22, 9 + Math.sqrt(f.waitMin) * 3)) * (variant === "phone" ? 1.05 : 1); return <text key={`l${m.id}`} x={p.x} y={p.y + r * p.k + 12} fontSize={variant === "phone" ? 11.5 : 11} fontWeight={700} textAnchor="middle" fill={palette.text} stroke={palette.ground} strokeWidth={3.2} strokeLinejoin="round" paintOrder="stroke">{m.short} · {closed ? "×" : f.waitMin < 1 ? UI.free[lang] : `${Math.round(f.waitMin)}′`}</text>; })}
+        {/* stages */}
+        {STAGES.map((s) => { const it = items.find((i) => i.kind === "stage" && i.id === s.id)!; if (!visible(it)) return null; const playing = LINEUP.some((x) => x.stageId === s.id && festivalMinute !== undefined && x.start <= festivalMinute && x.end > festivalMinute); const named = pxPerUnit > .5 || info?.id === s.id; const fs = compact ? 11 : 12.5; const w = named ? s.name.length * fs * .66 + 34 : 26; const { x, y } = project(s.x, s.y); return <g key={s.id} onClick={clickable(() => setInfo(it))} className="pointer-events-auto cursor-pointer">
+          <rect x={x - w / 2} y={y - 13} width={w} height={26} rx={13} fill={palette.buildingDark} stroke={playing ? (dark ? "#39ff14" : palette.golden) : "#fff"} strokeWidth={playing ? 2.5 : 1.2}/>
+          <circle cx={x - w / 2 + 13} cy={y} r={9} fill={palette.accent}/><text x={x - w / 2 + 13} y={y + 3.8} fontSize={11} fontWeight={800} textAnchor="middle" fill="#fff">{s.code}</text>
+          {named && <text x={x - w / 2 + 26} y={y + 4.3} fontSize={fs} fontWeight={700} fill="#fff">{s.name}</text>}
+        </g>; })}
+      </svg>
     </div>
 
     {/* layout badge */}
     {!compact && showBadge && <div className={`pointer-events-none absolute rounded-md border px-2.5 py-1.5 ${chipBase}`} style={{ left: I.left, top: I.top }}><div className="text-[12px] font-extrabold leading-none tracking-wide">{layout.name}</div><div className="mt-1 text-[9.5px] leading-none opacity-75">{layout.tagline[lang]}</div></div>}
     {/* camera controls */}
     <div className={`absolute flex flex-col overflow-hidden rounded-md border ${chipBase}`} style={{ right: I.right === 8 ? 8 : 8, top: I.top }}>
-      <button aria-label="zoom in" className="grid h-8 w-8 place-items-center" onClick={() => zoomAt(.75)}><Plus size={15}/></button>
+      <button aria-label="zoom in" disabled={atMaxZoom} className="grid h-8 w-8 place-items-center disabled:opacity-35" onClick={() => zoomAt(.75)}><Plus size={15}/></button>
       <button aria-label="zoom out" className="grid h-8 w-8 place-items-center border-t border-current/10" onClick={() => zoomAt(1.33)}><Minus size={15}/></button>
       <button aria-label={UI.reset[lang]} title={UI.reset[lang]} className="grid h-8 w-8 place-items-center border-t border-current/10" onClick={() => setView(fitView(SITE_VIEW, size.h / size.w))}><Maximize2 size={14}/></button>
       <button aria-label={UI.tilt[lang]} title={UI.tilt[lang]} className={`grid h-8 w-8 place-items-center border-t border-current/10 ${tilt ? chipOn : ""}`} onClick={() => setTilt((t) => !t)}><Rotate3d size={15}/></button>

@@ -133,7 +133,7 @@ export const BaseMap = memo(function BaseMap({ venue }: { venue: VenueId }) {
     <path d="M1119 501 L1232 608" stroke={c.buildingDark} strokeWidth={2.5}/><path d="M1577 313 L1743 514" stroke={c.buildingDark} strokeWidth={2.5}/>
     {/* Space Theatre and The Fool */}
     <path d="M1452 620 A70 70 0 0 1 1560 545 L1560 620 Z" fill={c.building} opacity={.75}/>
-    <path d="M1492 698 A50 40 0 0 1 1582 668 L1582 700 Z" fill={c.accent} opacity={.7}/>
+    {!bp && <path d="M1492 698 A50 40 0 0 1 1582 668 L1582 700 Z" fill={c.accent} opacity={.7}/>}
     {/* Nibiru Arena */}
     <path d="M1270 700 H1450 V855 H1270 Z" fill={c.path}/>
     <circle cx={1350} cy={790} r={46} fill="none" stroke={c.sand} strokeWidth={10}/>

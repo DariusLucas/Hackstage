@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useLocation } from "react-router-dom";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Activity, ArrowLeft, Calendar, ChevronDown, LineChart as LineChartIcon, X } from "lucide-react";
 import { Area, CartesianGrid, ComposedChart, Line, ReferenceArea, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis, usePlotArea } from "recharts";
@@ -8,42 +7,24 @@ import { FACILITIES, LINEUP, STAGES } from "@shared/venue";
 import type { LineupSlot, WorldSnapshot } from "@shared/types";
 import { useOpsPulse } from "../data";
 import { cx, Card, Eyebrow, AnimatedValue, tone } from "../kit/primitives";
-import { MapView, type MapMode } from "../map/MapView";
+import { MapView } from "../map/MapView";
 import { IncidentCard } from "./IncidentCard";
 import { useSeries, useSeriesPoints } from "../kit/series";
 import { CountUp } from "../kit/CountUp";
 import { EcgLine, type EcgEvent } from "../kit/EcgLine";
 import { chartTheme } from "../kit/chartTheme";
 
-function initialMapMode(search: string): MapMode {
-  const override = new URLSearchParams(search).get("map");
-  if (override === "real" || override === "schema") return override;
-  try {
-    return localStorage.getItem("pulse.map.mode") === "schema" ? "schema" : "real";
-  } catch {
-    return "real";
-  }
-}
-
 export function Live({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
   const reduce = useReducedMotion();
-  const location = useLocation();
   const w = pulse.world!;
 
   const [detailFacilityId, setDetailFacilityId] = useState("");
   const [expandedClusterId, setExpandedClusterId] = useState("");
-  const [mapMode, setMapMode] = useState<MapMode>(() => initialMapMode(location.search));
   const [heat, setHeat] = useState(true);
-  const [showLandmarks, setShowLandmarks] = useState(false);
   const [showSchedule, setShowSchedule] = useState(false);
   const [showChart, setShowChart] = useState(true);
 
   const handlePick = useCallback((id: string) => setDetailFacilityId((prev) => (prev === id ? "" : id)), []);
-
-  useEffect(() => {
-    const override = new URLSearchParams(location.search).get("map");
-    if (override === "real" || override === "schema") setMapMode(override);
-  }, [location.search]);
 
   const sorted = useMemo(() => {
     const waitOf = (id: string) => w.facilities.find((f) => f.id === id)?.waitMin ?? 0;
@@ -241,33 +222,13 @@ export function Live({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
               selected={mapSelectedId}
               heat={heat}
               labels={true}
-              showLandmarks={showLandmarks}
               clusters={w.clusters}
               festivalMinute={w.clock.t}
-              mode={mapMode}
-              onModeChange={setMapMode}
             />
           </div>
 
           {/* Unified Top-Right Dark Frosted Map Toolbar */}
           <div className="absolute right-3 top-3 z-20 flex items-center gap-1.5">
-            <div className="flex overflow-hidden rounded-md border border-line-strong bg-bg/85 font-mono text-[10.5px] backdrop-blur-md">
-              <button
-                type="button"
-                onClick={() => setMapMode("real")}
-                className={cx("px-2.5 py-1 transition-colors", mapMode === "real" ? "bg-surface-3 font-semibold text-ink" : "text-muted hover:text-ink")}
-              >
-                Hartă
-              </button>
-              <button
-                type="button"
-                onClick={() => setMapMode("schema")}
-                className={cx("border-l border-line-strong px-2.5 py-1 transition-colors", mapMode === "schema" ? "bg-surface-3 font-semibold text-ink" : "text-muted hover:text-ink")}
-              >
-                Schemă
-              </button>
-            </div>
-
             <div className="flex overflow-hidden rounded-md border border-line-strong bg-bg/85 font-mono text-[10.5px] backdrop-blur-md">
               <button
                 type="button"
@@ -277,19 +238,11 @@ export function Live({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
                 <span className={cx("h-1.5 w-1.5 rounded-full", heat ? "bg-neon" : "bg-line-strong")} />
                 Căldură
               </button>
-              <button
-                type="button"
-                onClick={() => setShowLandmarks((v) => !v)}
-                className={cx("flex items-center gap-1.5 border-l border-line-strong px-2.5 py-1 transition-colors", showLandmarks ? "bg-surface-3 text-ink" : "text-muted hover:text-ink")}
-              >
-                <span className={cx("h-1.5 w-1.5 rounded-full", showLandmarks ? "bg-info" : "bg-line-strong")} />
-                Repere
-              </button>
             </div>
           </div>
 
-          {/* Quiet Bottom-Left Wait Scale Legend */}
-          <div className="pointer-events-none absolute bottom-3 left-3 z-10 flex h-7 items-center gap-2.5 rounded-md border border-line bg-bg/80 px-2.5 backdrop-blur-sm">
+          {/* Quiet Top-Left Wait Scale Legend */}
+          <div className="pointer-events-none absolute left-3 top-3 z-10 flex h-7 items-center gap-2.5 rounded-md border border-line bg-bg/80 px-2.5 backdrop-blur-sm">
             <div className="flex h-1.5 w-24 overflow-hidden rounded-[1px]">
               {[0, 4, 8, 14, 20].map((n) => <i key={n} className="flex-1" style={{ background: tone(n) }} />)}
             </div>

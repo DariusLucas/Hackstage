@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { FACILITIES, LINEUP } from "@shared/venue";
+import { FACILITIES, LINEUP, VENUE_ID, setVenue } from "@shared/venue";
+import type { VenueId } from "@shared/types";
 import type { DeviceProfile, Lang, LoopClosure, Prize, PublicState, QueueLevel, SpinResult } from "@shared/types";
 import type { PublicPulse } from "@/lib/usePublicPulse";
 
@@ -28,8 +29,8 @@ const facilityWaits = [4, 7, 11, 3, 18, 9, 5, 6, 2, 8, 12, 4];
 const sampleState = (me: DeviceProfile): PublicState => ({
   clock: { t: 125 },
   facilities: FACILITIES.map((f, i) => ({ id: f.id, waitMin: facilityWaits[i] ?? 6, status: (facilityWaits[i] ?? 6) < 5 ? "ok" : (facilityWaits[i] ?? 6) > 15 ? "critical" : "busy", trend: i % 3 === 0 ? "down" : i % 3 === 1 ? "up" : "flat" })),
-  nextWave: { slotId: "m2", artist: "Lil Dunăre", stageId: "main", inMin: 10 }, lineup: LINEUP, socialProof: { wc_rink: 41, wc_lidl: 24, wc_beach: 18 }, me,
-  notices: [{ id: "notice-1", text: { ro: "NOVA KRASH întârzie 20 min. Barurile din zona ta au cozi mici.", en: "NOVA KRASH is 20 min late. Nearby bars have short lines.", bg: "NOVA KRASH закъснява с 20 мин. Близките барове са с малки опашки.", hu: "A NOVA KRASH 20 percet késik. A közeli bároknál rövid a sor." }, critical: true, at: Date.now() }],
+  nextWave: { slotId: "m2", artist: "Swae Lee", stageId: "main", inMin: 10 }, lineup: LINEUP, socialProof: { wc_berarie: 41, wc_food: 24, wc_arena: 18 }, me,
+  notices: [{ id: "notice-1", text: { ro: "Lil Uzi Vert întârzie 20 min. Barurile din zona ta au cozi mici.", en: "Lil Uzi Vert is 20 min late. Nearby bars have short lines.", bg: "Lil Uzi Vert закъснява с 20 мин. Близките барове са с малки опашки.", hu: "A Lil Uzi Vert 20 percet késik. A közeli bároknál rövid a sor." }, critical: true, at: Date.now() }],
 });
 
 export function useMockPublicPulse(): PublicPulse {
@@ -57,12 +58,14 @@ export function useMockPublicPulse(): PublicPulse {
   }, []);
   useEffect(() => {
     if (!me.consentOps) return;
-    const show = () => setQuestion({ id: `q-${Date.now()}`, facilityId: "wc_rink", text: { ro: "Setul Lil Dunăre s-a terminat. E coadă mare la baia de lângă patinoarul cu role?", en: "Lil Dunăre's set is over. Is there a long line at the roller rink toilets?", bg: "Сетът на Lil Dunăre приключи. Има ли голяма опашка при тоалетните до пързалката?", hu: "Véget ért Lil Dunăre műsora. Hosszú a sor a görkorcsolyapálya melletti mosdóknál?" }, ask: { ro: "E coadă la baia de lângă patinoarul cu role?", en: "Is there a queue at the toilets by the roller rink?", bg: "Има ли опашка при тоалетните до пързалката?", hu: "Van sor a görkorcsolyapálya melletti mosdóknál?" }, triggeredBy: { slotId: "m2", artist: "Lil Dunăre" }, createdAt: Date.now(), expiresAt: Date.now() + 15000 });
+    const show = () => setQuestion({ id: `q-${Date.now()}`, facilityId: "wc_berarie", text: { ro: "Setul Swae Lee s-a terminat. E coadă mare la baia de lângă Berăria Nibiru?", en: "Swae Lee's set is over. Is there a long line at the toilets by Berăria Nibiru?", bg: "Сетът на Swae Lee приключи. Има ли голяма опашка при тоалетните до Berăria Nibiru?", hu: "Véget ért Swae Lee műsora. Hosszú a sor a Berăria Nibiru melletti mosdóknál?" }, ask: { ro: "E coadă la baia de lângă Berăria Nibiru?", en: "Is there a queue at the toilets by Berăria Nibiru?", bg: "Има ли опашка при тоалетните до Berăria Nibiru?", hu: "Van sor a Berăria Nibiru melletti mosdóknál?" }, triggeredBy: { slotId: "m2", artist: "Swae Lee" }, createdAt: Date.now(), expiresAt: Date.now() + 15000 });
     const delay = new URLSearchParams(location.search).has("demo") ? 900 : 4000;
     const timer = window.setTimeout(show, delay);
     return () => clearTimeout(timer);
   }, [me.consentOps]);
 
+  const [venueId, setVenueId] = useState<VenueId>(VENUE_ID);
+  const chooseVenue: PublicPulse["chooseVenue"] = useCallback((id) => { setVenue(id); setVenueId(id); setState(sampleState(me)); }, [me]);
   const updateProfile: PublicPulse["updateProfile"] = useCallback((p) => setMe((current) => ({ ...current, ...p })), []);
   const dismissQuestion = useCallback(() => setQuestion(null), []);
   const report: PublicPulse["report"] = useCallback((facilityId, level, questionId) => {
@@ -100,7 +103,7 @@ export function useMockPublicPulse(): PublicPulse {
     return { ok: true as const, result, prize };
   }, []);
   const feed = "sim" as const;
-  const value = useMemo<PublicPulse>(() => ({ ready: true, feed, connected, state, question, dismissQuestion, report, lastAck, closures, recommendations, notices: state.notices, outboxCount, spin, updateProfile, onboarded: me.consentOps }), [state, question, dismissQuestion, report, lastAck, closures, recommendations, outboxCount, spin, updateProfile, me, feed, connected]);
+  const value = useMemo<PublicPulse>(() => ({ ready: true, feed, connected, state, question, dismissQuestion, report, lastAck, closures, recommendations, notices: state.notices, outboxCount, spin, updateProfile, onboarded: me.consentOps, venueId, liveVenueId: null, chooseVenue }), [venueId, chooseVenue, state, question, dismissQuestion, report, lastAck, closures, recommendations, outboxCount, spin, updateProfile, me, feed, connected]);
   return value;
 }
 

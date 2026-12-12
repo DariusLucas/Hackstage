@@ -1,0 +1,88 @@
+/**
+ * "How crowded is it right now?" for anything tapped on the map.
+ * Facilities use their live queue; stages use the lineup (who is on now and their expected crowd);
+ * every other point uses the live queues around it. The last two are estimates and say so.
+ */
+import type { FacilityState, L10n, Lang } from "@shared/types";
+import { FACILITIES, LINEUP } from "@shared/venue";
+import { TrendingDown, TrendingUp, MoveRight, Users } from "lucide-react";
+
+type Live = Pick<FacilityState, "id" | "waitMin" | "status"> & Partial<Pick<FacilityState, "trend">>;
+const L = (ro: string, en: string, bg: string, hu: string): L10n => ({ ro, en, bg, hu });
+
+export const CROWD_LEVELS: { label: L10n; color: string }[] = [
+  { label: L("Liber", "Empty", "Свободно", "Üres"), color: "var(--color-ok)" },
+  { label: L("Puțină lume", "Quiet", "Малко хора", "Kevesen vannak"), color: "var(--color-ok-2)" },
+  { label: L("Aglomerat", "Busy", "Оживено", "Zsúfolt"), color: "var(--color-warn)" },
+  { label: L("Foarte aglomerat", "Very busy", "Много оживено", "Nagyon zsúfolt"), color: "var(--color-hot)" },
+  { label: L("Plin", "Packed", "Пълно", "Tele van"), color: "var(--color-crit)" },
+];
+
+const T = {
+  wait: L("așteptare", "wait", "чакане", "várakozás"),
+  queue: L("în coadă", "in line", "на опашка", "sorban"),
+  people: L("oameni", "people", "души", "ember"),
+  rising: L("crește", "rising", "расте", "nő"), falling: L("scade", "easing", "намалява", "csökken"), steady: L("stabil", "steady", "стабилно", "stabil"),
+  confirmed: L("{n} confirmări în ultimele 15 min", "{n} confirmations in the last 15 min", "{n} потвърждения за 15 мин", "{n} megerősítés az elmúlt 15 percben"),
+  confirmedOne: L("o confirmare în ultimele 15 min", "1 confirmation in the last 15 min", "1 потвърждение за 15 мин", "1 megerősítés az elmúlt 15 percben"),
+  live: L("Live, din cozi și rapoarte", "Live, from queues and reports", "На живо, от опашки и сигнали", "Élő, sorokból és jelzésekből"),
+  stageNow: L("Acum pe scenă", "On stage now", "Сега на сцената", "Most a színpadon"),
+  stageNext: L("Urmează", "Next up", "Следва", "Következik"),
+  stageEst: L("Estimare din program și publicul așteptat", "Estimate from the schedule and expected crowd", "Оценка по програмата", "Becslés a program alapján"),
+  areaEst: L("Estimare din cozile din jur", "Estimate from nearby queues", "Оценка по опашките наоколо", "Becslés a környező sorokból"),
+  closed: L("Închis", "Closed", "Затворено", "Zárva"),
+  inMin: L("în {n} min", "in {n} min", "след {n} мин", "{n} perc múlva"),
+};
+
+export interface Crowd { level: number; fill: number; headline?: string; detail?: string; trend?: "up" | "down" | "flat"; source: string; closed?: boolean }
+
+export const levelOfWait = (w: number) => w < 1 ? 0 : w < 5 ? 1 : w <= 15 ? 2 : w <= 25 ? 3 : 4;
+
+export function facilityCrowd(id: string, live: Live, lang: Lang, confirmations?: number): Crowd {
+  const f = FACILITIES.find((x) => x.id === id);
+  const people = f ? Math.round(live.waitMin * f.servers * f.serviceRatePerServer) : 0;
+  const parts = [`~${Math.max(0, Math.round(live.waitMin))} min ${T.wait[lang]}`];
+  if (people > 0) parts.push(`~${people} ${T.queue[lang]}`);
+  return {
+    level: live.status === "closed" ? 4 : levelOfWait(live.waitMin), fill: Math.min(1, Math.max(.04, live.waitMin / 30)),
+    headline: parts.join(" · "), detail: confirmations ? (confirmations === 1 ? T.confirmedOne[lang] : T.confirmed[lang].replace("{n}", String(confirmations))) : undefined,
+    trend: live.trend, source: T.live[lang], closed: live.status === "closed",
+  };
+}
+
+const PEAK = () => Math.max(1, ...LINEUP.map((s) => s.expectedCrowd));
+export function stageCrowd(stageId: string, t: number, lang: Lang): Crowd {
+  const sets = LINEUP.filter((s) => s.stageId === stageId).sort((a, b) => a.start - b.start);
+  const now = sets.find((s) => s.start <= t && t < s.end);
+  const next = sets.find((s) => s.start > t);
+  let people = 0, headline: string | undefined, trend: Crowd["trend"] = "flat";
+  if (now) { const ramp = Math.min(1, (t - now.start) / 15 + .55); people = now.expectedCrowd * ramp; headline = `${T.stageNow[lang]}: ${now.artist}`; trend = ramp < 1 ? "up" : now.end - t < 10 ? "down" : "flat"; }
+  else if (next && next.start - t <= 30) { people = next.expectedCrowd * (.5 - (next.start - t) / 75); headline = `${T.stageNext[lang]}: ${next.artist}, ${T.inMin[lang].replace("{n}", String(Math.round(next.start - t)))}`; trend = "up"; }
+  else { const last = [...sets].reverse().find((s) => s.end <= t); if (last && t - last.end < 15) { people = last.expectedCrowd * (1 - (t - last.end) / 15) * .6; trend = "down"; } if (next) headline = `${T.stageNext[lang]}: ${next.artist}, ${T.inMin[lang].replace("{n}", String(Math.round(next.start - t)))}`; }
+  const ratio = Math.max(0, people) / PEAK();
+  return { level: ratio < .05 ? 0 : ratio < .25 ? 1 : ratio < .5 ? 2 : ratio < .8 ? 3 : 4, fill: Math.min(1, Math.max(.04, ratio)), headline, detail: people > 50 ? `~${(Math.round(people / 500) * 500).toLocaleString(lang === "en" ? "en-GB" : "ro-RO")} ${T.people[lang]}` : undefined, trend, source: T.stageEst[lang] };
+}
+
+export function areaCrowd(x: number, y: number, live: Record<string, Live>, lang: Lang): Crowd {
+  let sum = 0, weight = 0;
+  for (const f of FACILITIES) { const s = live[f.id]; if (!s || f.ticketsAllowed || s.status === "closed") continue; const d = Math.hypot(f.x - x, f.y - y); if (d > 260) continue; const w = 1 / (40 + d); sum += s.waitMin * w; weight += w; }
+  const wait = weight ? sum / weight : 0;
+  return { level: levelOfWait(wait), fill: Math.min(1, Math.max(.04, wait / 30)), source: T.areaEst[lang] };
+}
+
+export function CrowdMeter({ crowd, lang, dark }: { crowd: Crowd; lang: Lang; dark: boolean }) {
+  const lvl = CROWD_LEVELS[crowd.level]!;
+  const Trend = crowd.trend === "up" ? TrendingUp : crowd.trend === "down" ? TrendingDown : MoveRight;
+  return <div className={`mt-2 rounded-md p-2.5 ${dark ? "bg-white/[.06]" : "bg-black/[.04]"}`} role="meter" aria-valuemin={0} aria-valuemax={4} aria-valuenow={crowd.level} aria-valuetext={crowd.closed ? T.closed[lang] : lvl.label[lang]}>
+    <div className="flex items-center justify-between gap-2">
+      <span className="flex min-w-0 items-center gap-1.5 text-[14px] font-extrabold" style={{ color: dark && !crowd.closed ? lvl.color : undefined }}><Users size={15} className="shrink-0" style={{ color: crowd.closed ? undefined : lvl.color }}/>{crowd.closed ? T.closed[lang] : lvl.label[lang]}</span>
+      {crowd.trend && <span className="flex shrink-0 items-center gap-1 text-[11px] font-semibold opacity-75"><Trend size={13}/>{crowd.trend === "up" ? T.rising[lang] : crowd.trend === "down" ? T.falling[lang] : T.steady[lang]}</span>}
+    </div>
+    <div className="mt-2 flex gap-1" aria-hidden="true">
+      {CROWD_LEVELS.map((l, i) => <div key={i} className={`h-2 flex-1 rounded-full ${dark ? "bg-white/10" : "bg-black/10"}`}><div className="h-full rounded-full transition-opacity duration-500" style={{ background: lvl.color, opacity: i <= crowd.level ? 1 : 0 }}/></div>)}
+    </div>
+    {crowd.headline && <p className="mt-1.5 font-mono text-[12px] font-bold">{crowd.headline}</p>}
+    {crowd.detail && <p className="mt-0.5 text-[11.5px] opacity-80">{crowd.detail}</p>}
+    <p className="mt-1 text-[10px] opacity-55">{crowd.source}</p>
+  </div>;
+}

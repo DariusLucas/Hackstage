@@ -1,34 +1,56 @@
-import { describe, expect, it } from "vitest";
-import { MAP_H, MAP_W, SEA_Y, toLngLat, VENUE_BEARING, VENUE_GEO } from "./venue";
+import { afterEach, describe, expect, it } from "vitest";
+import { DEFAULT_VENUE, FACILITIES, LINEUP, MAP_H, MAP_W, POIS, STAGES, VENUES, VENUE_ID, VENUE_IDS, setVenue } from "./venue";
 
-const metres = ([lng, lat]: [number, number], [lng0, lat0]: [number, number]) => ({
-  east: (lng - lng0) * 111_320 * Math.cos(lat0 * Math.PI / 180),
-  north: (lat - lat0) * 111_320,
-});
-const bearing = (v: { east: number; north: number }) => (Math.atan2(v.east, v.north) * 180 / Math.PI + 360) % 360;
+afterEach(() => { setVenue(DEFAULT_VENUE); });
 
-describe("venue geographic transform", () => {
-  it("maps the venue center to its configured anchor", () => {
-    expect(toLngLat(MAP_W / 2, MAP_H / 2)).toEqual([VENUE_GEO.anchor.lng, VENUE_GEO.anchor.lat]);
+describe("real festival layouts", () => {
+  for (const id of VENUE_IDS) {
+    const v = VENUES[id];
+    it(`${id}: ids are unique and every point sits inside the official map frame`, () => {
+      const all = [...v.stages, ...v.facilities, ...v.pois];
+      for (const kind of [v.stages, v.facilities, v.pois]) expect(new Set(kind.map((x) => x.id)).size).toBe(kind.length);
+      for (const p of all) {
+        expect(p.x, p.id).toBeGreaterThanOrEqual(0); expect(p.x, p.id).toBeLessThanOrEqual(MAP_W);
+        expect(p.y, p.id).toBeGreaterThanOrEqual(0); expect(p.y, p.id).toBeLessThanOrEqual(MAP_H);
+      }
+    });
+    it(`${id}: stages and live facilities are on the festival grounds (east of the railway, west of the sea)`, () => {
+      for (const p of [...v.stages, ...v.facilities]) { expect(p.x, p.id).toBeGreaterThan(780); expect(p.x, p.id).toBeLessThan(1850); }
+    });
+    it(`${id}: every lineup slot plays on an existing stage, without overlaps on the same stage`, () => {
+      for (const slot of v.lineup) expect(v.stages.some((s) => s.id === slot.stageId), slot.id).toBe(true);
+      for (const stage of v.stages) {
+        const sets = v.lineup.filter((s) => s.stageId === stage.id).sort((a, b) => a.start - b.start);
+        sets.forEach((s, i) => { expect(s.end).toBeGreaterThan(s.start); if (i) expect(s.start).toBeGreaterThanOrEqual(sets[i - 1]!.end); });
+      }
+    });
+    it(`${id}: zones referenced by stages and facilities exist`, () => {
+      const zones = new Set(v.zones.map((z) => z.id));
+      for (const p of [...v.stages, ...v.facilities]) expect(zones.has(p.zoneId), p.id).toBe(true);
+    });
+  }
+
+  it("Golden Circle and the VIP zone exist only in the Beach, Please! layout", () => {
+    expect(VENUES.beach_please.facilities.filter((f) => f.ticketsAllowed?.includes("GOLDEN")).map((f) => f.id)).toEqual(["gate_gc_w", "gate_gc_e"]);
+    expect(VENUES.nibiru.facilities.some((f) => f.ticketsAllowed)).toBe(false);
   });
-  it("puts the schematic sea edge east of the venue, towards the Black Sea", () => {
-    const center = toLngLat(MAP_W / 2, MAP_H / 2);
-    const sea = metres(toLngLat(MAP_W / 2, SEA_Y), center);
-    expect(sea.east).toBeGreaterThan(0);
-    // local "down" points at the sea: roughly east (within 45 degrees)
-    const down = metres(toLngLat(MAP_W / 2, MAP_H), toLngLat(MAP_W / 2, 0));
-    expect(Math.abs(bearing(down) - 90)).toBeLessThan(45);
+
+  it("uses the confirmed Beach, Please! 2027 headliners and real legend names", () => {
+    const artists = VENUES.beach_please.lineup.map((s) => s.artist);
+    for (const name of ["Lil Uzi Vert", "Swae Lee", "Yeat", "Ken Carson", "Trippie Redd"]) expect(artists).toContain(name);
+    const names = VENUES.beach_please.pois.map((p) => p.name).concat(VENUES.beach_please.facilities.map((f) => f.short));
+    for (const name of ["KFC", "Taco Bell", "Hype Play", "Dinner in the Sky", "Roller Rink by Energy Games"]) expect(names).toContain(name);
   });
-  it("is a rotation, not a mirror: local up faces the configured bearing and local right is 90 degrees clockwise of it", () => {
-    const up = metres(toLngLat(MAP_W / 2, 0), toLngLat(MAP_W / 2, MAP_H));
-    const right = metres(toLngLat(MAP_W, MAP_H / 2), toLngLat(0, MAP_H / 2));
-    expect(bearing(up)).toBeCloseTo(VENUE_BEARING, 1);
-    expect((bearing(right) - bearing(up) + 360) % 360).toBeCloseTo(90, 1);
-  });
-  it("keeps the real-world footprint at the configured size", () => {
-    const across = metres(toLngLat(MAP_W, MAP_H / 2), toLngLat(0, MAP_H / 2));
-    const deep = metres(toLngLat(MAP_W / 2, MAP_H), toLngLat(MAP_W / 2, 0));
-    expect(Math.hypot(across.east, across.north)).toBeCloseTo(VENUE_GEO.widthMeters, 0);
-    expect(Math.hypot(deep.east, deep.north)).toBeCloseTo(VENUE_GEO.heightMeters, 0);
+
+  it("setVenue swaps the live bindings every importer reads", () => {
+    expect(VENUE_ID).toBe("beach_please");
+    expect(STAGES[0]!.name).toBe("Beach, Please! Stage");
+    expect(setVenue("nibiru")).toBe(true);
+    expect(VENUE_ID).toBe("nibiru");
+    expect(STAGES[0]!.name).toBe("Nibiru Arena");
+    expect(LINEUP.find((s) => s.headliner)?.artist).toBe("Busta Rhymes");
+    expect(FACILITIES).toBe(VENUES.nibiru.facilities);
+    expect(POIS).toBe(VENUES.nibiru.pois);
+    expect(setVenue("nibiru")).toBe(false);
   });
 });

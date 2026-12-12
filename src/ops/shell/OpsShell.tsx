@@ -4,6 +4,8 @@ import { Link, NavLink, Route, Routes, useLocation } from "react-router-dom";
 import { Activity, AlertTriangle, BadgeCheck, CloudRain, Disc3, Menu, Play, QrCode, Radio, WifiOff, X } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { formatClock } from "@shared/time";
+import { LINEUP, VENUES, VENUE_IDS } from "@shared/venue";
+import { useVenue } from "@/lib/useVenue";
 import { PulseMark } from "@/ui/Logo";
 import { createMockWorld } from "../dev/mock";
 import { useOpsPulse } from "../data";
@@ -45,6 +47,7 @@ function StatChip({ label, value, format = "int", seriesKey }: { label: string; 
 }
 
 function OpsShellContent({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
+  const venue = useVenue();
   const w = pulse.world ?? createMockWorld();
   const [floating, setFloating] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
@@ -56,7 +59,7 @@ function OpsShellContent({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
   const openCount = w.clusters.filter((c) => c.status !== "resolved").length;
 
   useEffect(() => { const id = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(id); }, []);
-  useDemoHotkeys({ demo: pulse.demo, clockT: w.clock.t, format: formatClock, artist: w.nextWave?.artist ?? "Lil Dunăre", simFeed: w.feed === "sim", togglePanel: () => setFloating((v) => !v) });
+  useDemoHotkeys({ demo: pulse.demo, clockT: w.clock.t, format: formatClock, artist: w.nextWave?.artist ?? (LINEUP.find((s) => s.id === "m2")?.artist ?? ""), simFeed: w.feed === "sim", togglePanel: () => setFloating((v) => !v) });
 
   // keep activeDevices series sampled even while header stays compact
   useSeries("activeDevices", w.stats.activeDevices, 60);
@@ -89,9 +92,11 @@ function OpsShellContent({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
       </aside>
 
       <header className="fixed left-[84px] right-0 top-0 z-20 flex h-14 items-center gap-4 border-b border-line bg-bg/95 px-5 backdrop-blur">
-        <div className="flex items-baseline gap-2 leading-tight">
-          <span className="text-[13px] font-semibold text-ink">Plaja Pulse</span>
-          <span className="text-[12px] text-muted">· Costinești · Ziua 2</span>
+        <div className="flex items-center gap-2 leading-tight">
+          <div role="radiogroup" aria-label="Layout" className="flex overflow-hidden rounded-md border border-line-strong">
+            {VENUE_IDS.map((id) => <button key={id} role="radio" aria-checked={venue === id} onClick={() => pulse.setVenue(id)} className={cx("px-2.5 py-[3px] text-[12px] font-bold transition-colors", venue === id ? "bg-neon text-on-neon" : "text-muted hover:text-ink")}>{VENUES[id].name}</button>)}
+          </div>
+          <span className="text-[12px] text-muted">{VENUES[venue].tagline.ro}</span>
         </div>
 
         <div className="ml-auto flex items-center gap-4">

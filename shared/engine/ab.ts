@@ -1,5 +1,5 @@
 import type { AbRun, Facility, FacilityKind, LineupSlot } from "../types";
-import { FACILITIES, STAGES } from "../venue";
+import { FACILITIES, LINEUP, STAGES } from "../venue";
 import { capacity } from "./queue";
 import { waveRate } from "./waves";
 import { naiveRoute, waterfill } from "./routing";
@@ -18,14 +18,14 @@ function newState(facilities: Facility[], starts: Record<string, number>): SimSt
 
 function runAb(kind: FacilityKind): AbRun {
   const stage = STAGES.find(s => s.id === "main")!;
-  const slot: LineupSlot = { id: "m4", stageId: stage.id, artist: "NOVA KRASH", start: 0, end: 0, expectedCrowd: 38000, headliner: true };
+  const slot: LineupSlot = { id: "m4", stageId: stage.id, artist: LINEUP.find(s => s.id === "m4")?.artist ?? "Headliner", start: 0, end: 0, expectedCrowd: 38000, headliner: true };
   const all = FACILITIES.filter(f => f.kind === kind);
   const facilities = kind === "toilet"
-    ? ["wc_rink", "wc_lidl", "wc_beach"].map(id => FACILITIES.find(f => f.id === id)!)
+    ? ["wc_berarie", "wc_food", "wc_arena"].map(id => FACILITIES.find(f => f.id === id)!)
     : [...all].sort((a,b) => Math.hypot(a.x-stage.x,a.y-stage.y)-Math.hypot(b.x-stage.x,b.y-stage.y)).slice(0,3);
-  const capacityFactor:Record<string,number> = kind === "toilet" ? {wc_rink:4.1,wc_lidl:4.1,wc_beach:.5} : {};
+  const capacityFactor:Record<string,number> = kind === "toilet" ? {wc_berarie:4.1,wc_food:4.1,wc_arena:.5} : {};
   const simCapacity=(f:Facility)=>capacity(f)*(capacityFactor[f.id]??1);
-  const startWaits: Record<string, number> = kind === "toilet" ? { wc_rink: 10, wc_lidl: 8, wc_beach: 1 } : {};
+  const startWaits: Record<string, number> = kind === "toilet" ? { wc_berarie: 10, wc_food: 8, wc_arena: 1 } : {};
   const starts = Object.fromEntries(facilities.map(f => [f.id, (startWaits[f.id] ?? 2) * simCapacity(f)]));
   const naive = newState(facilities, starts), pulse = newState(facilities, starts);
   const frames: AbRun["frames"] = [];
@@ -35,7 +35,7 @@ function runAb(kind: FacilityKind): AbRun {
   for (let t = 0; t <= HORIZON + 1e-8; t += DT) {
     const rawWave = facilities.map(f => waveRate(slot, f, all, t, false));
     const waveTotal = rawWave.reduce((sum,n)=>sum+n,0);
-    const scenarioSplit:Record<string,number> = kind === "toilet" ? {wc_rink:.45,wc_lidl:.45,wc_beach:.10} : {};
+    const scenarioSplit:Record<string,number> = kind === "toilet" ? {wc_berarie:.45,wc_food:.45,wc_arena:.10} : {};
     const natural = new Map(facilities.map((f,i) => [f.id, waveTotal*(scenarioSplit[f.id] ?? (rawWave[i]??0)/Math.max(waveTotal,1e-9))]));
     const flow = [...natural.values()].reduce((sum, n) => sum + n, 0) * COMPLIANCE * NOTIFIED_FRAC;
     if (Math.abs(t - Math.round(t)) < 1e-8) {

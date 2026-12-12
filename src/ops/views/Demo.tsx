@@ -1,3 +1,4 @@
+import { LINEUP } from "@shared/venue";
 import { useCallback, useEffect, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Activity, Pause, Play, X } from "lucide-react";
@@ -42,7 +43,7 @@ export function DemoPanel({ pulse, close }: { pulse: ReturnType<typeof useOpsPul
   const log = useDemoLog();
   const [flash, setFlash] = useState("");
   const maxWait = Math.max(0, ...w.facilities.map((f) => f.waitMin));
-  const artist = w.nextWave?.artist ?? "Lil Dunăre";
+  const artist = w.nextWave?.artist ?? (LINEUP.find((s) => s.id === "m2")?.artist ?? "");
 
   const run = useCallback((action: DemoAction, label: string) => {
     pulse.demo(action);

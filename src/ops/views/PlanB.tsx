@@ -17,8 +17,8 @@ export function PlanB({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
   const [delay, setDelay] = useState(20);
   const [lang, setLang] = useState("ro");
   const [approved, setApproved] = useState<Record<string, boolean>>({});
-  const [gate, setGate] = useState("gate_a");
-  const [toGate, setToGate] = useState("gate_b");
+  const [gate, setGate] = useState("gate_nw");
+  const [toGate, setToGate] = useState("gate_se");
   const [ticket, setTicket] = useState<TicketType>("GA");
   const [rain, setRain] = useState<"light" | "heavy">("heavy");
   const [duration, setDuration] = useState(60);
@@ -87,15 +87,15 @@ export function PlanB({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
               <label className="text-xs text-muted">
                 Din
                 <select value={gate} onChange={(e) => setGate(e.target.value)} className="mt-1 w-full rounded bg-surface-2 p-2 text-ink">
-                  <option value="gate_a">Poartă A</option>
-                  <option value="gate_b">Poartă B</option>
+                  <option value="gate_nw">Poartă A</option>
+                  <option value="gate_se">Poartă B</option>
                 </select>
               </label>
               <label className="text-xs text-muted">
                 Spre
                 <select value={toGate} onChange={(e) => setToGate(e.target.value)} className="mt-1 w-full rounded bg-surface-2 p-2 text-ink">
-                  <option value="gate_a">Poartă A</option>
-                  <option value="gate_b">Poartă B</option>
+                  <option value="gate_nw">Poartă A</option>
+                  <option value="gate_se">Poartă B</option>
                 </select>
               </label>
               <label className="col-span-2 text-xs text-muted">

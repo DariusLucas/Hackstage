@@ -87,7 +87,7 @@ describe("crowd reports", () => {
     add(s, "a", place, "queue_l", 100);
     const out = withReports({}, s, 102, VENUE_ID);
     expect(out[place]?.source).toBe("reports");
-    expect(out[place]?.wait?.mid).toBe(25);
+    expect(out[place]?.wait?.mid).toBe(18);
     expect(withReports({}, s, 140, VENUE_ID)[place]).toBeUndefined();
   });
 });

@@ -61,7 +61,8 @@ export const levelOfKind = (k: ReportKind): QueueLevel | undefined => k === "que
 export const kindOfLevel = (l: QueueLevel): QueueKind => l === "S" ? "queue_s" : l === "M" ? "queue_m" : "queue_l";
 export const isQueueKind = (k: ReportKind): k is QueueKind => (QUEUE_KINDS as string[]).includes(k);
 /** Wait in minutes a queue report stands for (used where a place has no other data). */
-export const KIND_MINUTES: Record<QueueKind, number> = { queue_s: 3, queue_m: 10, queue_l: 25 };
+/** Waits stay within 0-20 min (Mihai's rule); Golden Circle / VIP lines are capped at ~5 min in withReports. */
+export const KIND_MINUTES: Record<QueueKind, number> = { queue_s: 3, queue_m: 10, queue_l: 18 };
 export const bandForWait = (w: number): QueueLevel => w < 5 ? "S" : w <= 15 ? "M" : "L";
 
 /** Does the place's estimate agree with a queue report? Allows 2 min of slack at the band edges. */
@@ -182,8 +183,9 @@ export function withReports(places: Record<string, PlaceReading>, state: CrowdRe
       out[p.id] = { placeId: p.id, measure: "crowd", min: people, max: people, mid: people, status: statusForCrowd(people, p.capacity), source: "reports", trend: "flat", lastT: Math.max(...packed.map((r) => r.t)), upcoming: false };
       continue;
     }
-    const w = reportedWait(state, p.id, t, venueId);
-    if (w === undefined) continue;
+    const raw = reportedWait(state, p.id, t, venueId);
+    if (raw === undefined) continue;
+    const w = p.group === "access" ? Math.min(5, raw) : Math.min(20, raw);
     if (out === places) out = { ...places };
     const rate = throughput(p, {});
     const people = Math.round(w * rate);

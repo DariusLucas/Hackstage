@@ -11,8 +11,8 @@ import { Particles } from "@/components/magicui/particles";
 // The four steps really are a sequence (sense -> decide -> act -> close the loop), so they are numbered.
 const STEPS: [string, string][] = [
   ["Simte", "Senzori la porți și baruri, plus un tap de la oamenii din zonă."],
-  ["Decide", "Grupează semnalele și propune o soluție, simulată înainte."],
-  ["Acționează", "Echipa primește sarcina, publicul primește o alternativă."],
+  ["Explică", "Grupează semnalele și arată de unde vine coada și cât mai ține."],
+  ["Acționează", "Organizatorii decid ce fac; publicul primește o alternativă doar când o trimit ei."],
   ["Închide bucla", "Cine a raportat află în cât timp s-a rezolvat."],
 ];
 

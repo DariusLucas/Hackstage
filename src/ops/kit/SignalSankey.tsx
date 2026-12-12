@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { ResponsiveContainer, Sankey, Tooltip, type SankeyNodeProps } from "recharts";
 import type { WorldSnapshot } from "@shared/types";
 import { chartTheme } from "./chartTheme";
+import { useOpsLang } from "../i18n";
 
 const NODE_COLOR: Record<string, string> = {
   "Senzori": "var(--color-info)",
@@ -15,6 +16,7 @@ const NODE_COLOR: Record<string, string> = {
   "Deschis": "var(--color-warn)",
 };
 const NAMES = ["Senzori", "Oameni", "Boți", "Validat", "Respins", "În cluster", "Izolat", "Rezolvat", "Deschis"];
+const EN: Record<string, string> = { "Senzori": "Sensors", "Oameni": "People", "Boți": "Bots", "Validat": "Validated", "Respins": "Rejected", "În cluster": "In a cluster", "Izolat": "Isolated", "Rezolvat": "Resolved", "Deschis": "Open" };
 
 /** Signal flow built from real cluster report counts + validatedPct; the source mix and isolated share are estimated. */
 export function buildSignalFlow(world: Pick<WorldSnapshot, "clusters" | "stats">) {
@@ -56,21 +58,23 @@ export function buildSignalFlow(world: Pick<WorldSnapshot, "clusters" | "stats">
 function Node({ x, y, width, height, payload }: SankeyNodeProps) {
   const name = String(payload.name ?? "");
   const count = (payload as unknown as { count?: number }).count ?? 0;
+  const label = (payload as unknown as { label?: string }).label ?? name;
   const fill = NODE_COLOR[name] ?? "var(--color-muted)";
   const left = (payload as unknown as { depth?: number }).depth === 0;
   return <g>
     <rect x={x} y={y} width={width} height={Math.max(2, height)} rx={2} fill={fill} />
-    <text x={left ? x - 7 : x + width + 7} y={y + height / 2 + 4} textAnchor={left ? "end" : "start"} fill="var(--color-ink-2)" fontSize={11} fontFamily="var(--font-mono)">{name} <tspan fill="var(--color-ink)" fontWeight={700}>{count}</tspan></text>
+    <text x={left ? x - 7 : x + width + 7} y={y + height / 2 + 4} textAnchor={left ? "end" : "start"} fill="var(--color-ink-2)" fontSize={11} fontFamily="var(--font-mono)">{label} <tspan fill="var(--color-ink)" fontWeight={700}>{count}</tspan></text>
   </g>;
 }
 
 export function SignalSankey({ world, height = 198 }: { world: Pick<WorldSnapshot, "clusters" | "stats">; height?: number }) {
+  const lang = useOpsLang();
   const sig = useMemo(() => buildSignalFlow(world), [world.clusters, world.stats.validatedPct]);
   const data = useMemo(() => {
-    const nodes = NAMES.map((name) => ({ name, count: sig.value[name] ?? 0 }));
+    const nodes = NAMES.map((name) => ({ name, label: lang === "en" ? EN[name] : name, count: sig.value[name] ?? 0 }));
     const links = sig.links.map((l) => ({ ...l, stroke: NODE_COLOR[NAMES[l.source]!], strokeOpacity: 0.16 }));
     return { nodes, links };
-  }, [sig]);
+  }, [sig, lang]);
   return <div style={{ height }}><ResponsiveContainer width="100%" height="100%">
     <Sankey data={data} nodeWidth={8} nodePadding={22} align="left" iterations={64} margin={{ left: 94, right: 84, top: 4, bottom: 4 }} node={Node} link={{ strokeOpacity: 0.16 }}>
       <Tooltip contentStyle={chartTheme.tooltip.contentStyle} />

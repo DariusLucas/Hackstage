@@ -39,12 +39,30 @@ export function buildPostEventReport(
     const group = history.filter(h => h.t >= i * bucketMin && h.t < (i + 1) * bucketMin);
     return group.length ? group.reduce((n, h) => n + (h.waits[f.id] ?? 0), 0) / group.length : -1;
   }) }));
-  const worst = problems[0];
-  const triggered = problems.find(problem => problem.pattern.startsWith("dup\u0103 setul"));
-  // Patterns only (when, where, after which set, how long): PULSE does not recommend fixes.
-  const narrative = worst
-    ? `Punctul cu cea mai mare presiune a fost ${facilities.find(f => f.id === worst.facilityId)?.short}, cu un vârf de ${worst.peakWaitMin} minute (${worst.pattern}). Au fost închise ${loopsClosed} bucle, iar timpul median de rezolvare a fost ${medianResolveMin} minute.${triggered && triggered.facilityId !== worst.facilityId ? ` Un alt val a urmat ${triggered.pattern}.` : ""}`
-    : `Nu s-au înregistrat cozi în fereastra raportului. Au fost închise ${loopsClosed} bucle, iar timpul median de rezolvare a fost ${medianResolveMin} minute.`;
+  const narrative = reportNarrative(problems, facilities, loopsClosed, medianResolveMin, "ro");
   return { topProblems: problems, heat, bucketStartT: 0, bucketMin, narrative,
     totals: { reports: reports.length, validatedReports: reports.filter(r => r.validated).length, questionsSent: 0, loopsClosed, medianResolveMin } };
+}
+
+type Problem = PostEventReport["topProblems"][number];
+/** When and where, after which set, for how long: in RO or EN. Patterns only, PULSE does not recommend fixes. */
+export function problemPattern(p: Pick<Problem, "afterArtist" | "stageName" | "fromT" | "toT">, lang: "ro" | "en"): string {
+  const span = `${formatClock(p.fromT)}\u2013${formatClock(p.toT)}`;
+  if (lang === "en") return p.afterArtist ? `after the ${p.afterArtist} set (${p.stageName ?? "stage"}), ${span}` : `window ${span}`;
+  return p.afterArtist ? `dup\u0103 setul ${p.afterArtist} (${p.stageName ?? "scen\u0103"}), ${span}` : `interval ${span}`;
+}
+export function reportNarrative(problems: Problem[], facilities: Pick<Facility, "id" | "short">[], loopsClosed: number, medianResolveMin: number, lang: "ro" | "en"): string {
+  const worst = problems[0];
+  const triggered = problems.find(x => x.afterArtist);
+  const name = (id: string) => facilities.find(f => f.id === id)?.short ?? id;
+  if (lang === "en") {
+    const loops = `${loopsClosed} ${loopsClosed === 1 ? "loop was" : "loops were"} closed, with a median resolution time of ${medianResolveMin} min.`;
+    return worst
+      ? `The point under most pressure was ${name(worst.facilityId)}, peaking at ${worst.peakWaitMin} min (${problemPattern(worst, "en")}). ${loops}${triggered && triggered.facilityId !== worst.facilityId ? ` Another wave followed ${problemPattern(triggered, "en").replace(/^after /, "")}.` : ""}`
+      : `No queues were recorded in the report window. ${loops}`;
+  }
+  const loops = `Au fost \u00eenchise ${loopsClosed} bucle, iar timpul median de rezolvare a fost ${medianResolveMin} minute.`;
+  return worst
+    ? `Punctul cu cea mai mare presiune a fost ${name(worst.facilityId)}, cu un v\u00e2rf de ${worst.peakWaitMin} minute (${problemPattern(worst, "ro")}). ${loops}${triggered && triggered.facilityId !== worst.facilityId ? ` Un alt val a urmat ${problemPattern(triggered, "ro")}.` : ""}`
+    : `Nu s-au \u00eenregistrat cozi \u00een fereastra raportului. ${loops}`;
 }

@@ -40,7 +40,7 @@ export function PlaceChip({ id }: { id: string }) {
     <button
       type="button"
       onClick={(e) => { e.stopPropagation(); focusPlace(id); if (!location.pathname.replace(/\/$/, "").endsWith("/ops")) navigate("/ops"); }}
-      className="mx-0.5 inline-flex max-w-full items-center gap-1 rounded-md border border-neon/35 bg-neon/[.07] px-1.5 py-px align-baseline text-[0.95em] font-semibold leading-snug text-ink transition-colors hover:border-neon hover:bg-neon/15"
+      className="ml-0.5 inline-flex max-w-full items-center gap-1 rounded-md border border-neon/35 bg-neon/[.07] px-1.5 py-px align-baseline text-[0.95em] font-semibold leading-snug text-ink transition-colors hover:border-neon hover:bg-neon/15"
     >
       <i className="h-1.5 w-1.5 shrink-0 rounded-full bg-neon" />
       <span className="truncate">{label}</span>
@@ -163,8 +163,8 @@ export function AssistantPanel({ pulse, variant, onClose }: { pulse: OpsPulse; v
   return (
     <div className="flex h-full min-h-0 flex-col">
       <header className="flex shrink-0 items-center gap-2 border-b border-line px-3.5 py-2.5">
-        <Sparkles size={15} className="text-neon" />
-        <h2 className="text-[14px] font-semibold">{t.name}</h2>
+        <Sparkles size={15} className="shrink-0 text-neon" />
+        <h2 className="truncate whitespace-nowrap text-[14px] font-semibold">{t.name}</h2>
         <ModeBadge pulse={pulse} />
         <div className="ml-auto flex items-center gap-1">
           {!!a.turns.length && <button type="button" onClick={clearTurns} title={t.clear} aria-label={t.clear} className="rounded-md p-1.5 text-muted hover:text-ink"><Trash2 size={14} /></button>}

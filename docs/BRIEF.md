@@ -11,10 +11,10 @@ and turns the night into data for next edition.
 ## Loop: SIMTE → DECIDE → ACȚIONEAZĂ → ÎNCHIDE BUCLA
 1. **Simte (sense)** — passive signals (gate counters, bar POS rate, aggregated location pings) fused with one-tap crowd answers.
    Confirming is easier than reporting: "Mai e coadă aici?" one tap. Every answer is cross-validated with passive data.
-2. **Decide** — AI clusters reports, prioritizes, proposes a *recommended fix* (where / what / who). A **Plan B engine**
+2. **Decide** — reports are clustered and prioritized; an organizer assistant explains each queue, its cause and what the schedule says comes next. It does not recommend fixes: organizers decide. A **Plan B engine**
    handles disruptions (artist late, gate moved, rain): who is affected per ticket type, which messages go out,
    which compensations, with estimated cost.
-3. **Acționează (act)** — messages per ticket type + location, staff tasks, crowd recommendations.
+3. **Acționează (act)** — messages per ticket type + location, staff tasks, phone redirects that organizers choose to send.
 4. **Închide bucla (close the loop)** — reporter gets "Ai raportat coada de la Poarta C — rezolvată în 6 minute."
 
 ## Line-up-synced notifications
@@ -54,8 +54,9 @@ offline with later sync. Wheel: public rules, transparent odds, free participati
 3. Presenter hits **"Termină setul acum"** (or it happens on the clock). Wave starts on the heat map.
    Every jury phone shows a simulated lock-screen notification: "Setul s-a terminat. E coadă la baia de lângă patinoar?"
    → Mică / Medie / Mare. One tap.
-4. Dashboard updates live: report ticker, cluster opens on WC Patinoar with severity + AI summary + recommended fix
-   ("2 cabine extra + redirecționează 30% spre WC Plajă, sim: −9 min"). Presenter clicks **Aprobă**, then **Rezolvat**.
+4. Dashboard updates live: report ticker, incident opens on WC Patinoar with severity, cause and evidence. The assistant
+   briefing names it ("WC Patinoar: 14 min, vine în mare parte de la setul …"). Presenter clicks **De ce?** or asks
+   "Când scade?", then **Preluat** and **Rezolvat**. No fix is proposed; a phone redirect is only sent if the organizer opens it.
 5. Every reporter's phone: "Ai raportat coada de la baia de lângă patinoar — rezolvată în 6 minute." ✓
 6. Presenter fires 4 more quick questions (or jury taps "Mai e coadă aici?" chips) → progress 5/5 → **spin the wheel**, confetti, prize token.
 7. **A/B simulation**: same headliner wave, side by side. Naive "go to the emptiest toilet" → new queue appears there.

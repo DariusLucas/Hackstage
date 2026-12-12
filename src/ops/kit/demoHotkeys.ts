@@ -1,4 +1,5 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
+import { getOpsLang } from "../i18n";
 import type { DemoAction } from "@shared/types";
 
 export type HotkeyId = "end_set" | "question" | "wifi" | "reset" | "panel";
@@ -53,10 +54,11 @@ export function useDemoHotkeys(opts: { demo: (a: DemoAction) => void; clockT: nu
       last = r.last;
       if (r.id === "panel") { o.togglePanel(); return; }
       let action: DemoAction, label: string;
-      if (r.id === "end_set") { action = { type: "end_set_now" }; label = `Set încheiat: ${o.artist}`; }
-      else if (r.id === "question") { action = { type: "fire_question" }; label = "Întrebare trimisă tuturor juraților"; }
-      else if (r.id === "wifi") { action = { type: "wifi_down", down: !o.simFeed }; label = o.simFeed ? "Wi-Fi reconectat" : "Wi-Fi picat · SIM activ"; }
-      else { if (!window.confirm("Resetezi demo-ul la ora 20:05?")) return; action = { type: "reset" }; label = "Demo resetat"; }
+      const en = getOpsLang() === "en";
+      if (r.id === "end_set") { action = { type: "end_set_now" }; label = en ? `Set ended: ${o.artist}` : `Set încheiat: ${o.artist}`; }
+      else if (r.id === "question") { action = { type: "fire_question" }; label = en ? "Question sent to every juror" : "Întrebare trimisă tuturor juraților"; }
+      else if (r.id === "wifi") { action = { type: "wifi_down", down: !o.simFeed }; label = o.simFeed ? (en ? "Wi-Fi back" : "Wi-Fi reconectat") : (en ? "Wi-Fi down · SIM on" : "Wi-Fi picat · SIM activ"); }
+      else { if (!window.confirm(en ? "Reset the demo to 20:05?" : "Resetezi demo-ul la ora 20:05?")) return; action = { type: "reset" }; label = en ? "Demo reset" : "Demo resetat"; }
       o.demo(action);
       publishDemoLog(o.format(o.clockT), label);
     };

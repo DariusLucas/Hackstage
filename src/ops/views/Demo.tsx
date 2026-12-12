@@ -8,6 +8,22 @@ import { useOpsPulse } from "../data";
 import { Card, cx, Eyebrow } from "../kit/primitives";
 import { CountUp } from "../kit/CountUp";
 import { publishDemoLog, useDemoLog } from "../kit/demoHotkeys";
+import { locale, useOpsLang, useT } from "../i18n";
+import { useAssistant } from "../assist/store";
+
+const L = {
+  ro: { phone: "Previzualizare aplicația Pulse", desk: "regie demo", title: "Ce vede juriul acum", close: "Închide", end: "Termină setul", nextSet: "următorul set", ended: (a: string) => `Set încheiat: ${a}`,
+    ask: "Întreabă juriul", phones: (n: number) => `${n} telefoane conectate`, asked: "Întrebare trimisă tuturor juraților", wifiOn: "Repornește Wi-Fi", wifiOff: "Taie Wi-Fi", simNow: "acum: feed simulat", toSim: "trece pe feed simulat", wifiBack: "Wi-Fi reconectat", wifiDown: "Wi-Fi picat · SIM activ",
+    reset: "Resetează", resetMeta: "înapoi la 20:05", resetAsk: "Resetezi demo-ul la ora 20:05?", resetDone: "Demo resetat", speed: "viteză", speedLog: (n: number) => `Viteză ×${n}`, resumed: "Ceas reluat", paused: "Ceas oprit", resume: "Continuă", pause: "Pauză", jumpLog: "Salt înainte de headliner", jump: "sari la headliner",
+    log: "Jurnal acțiuni", empty: "Gol. Începe cu E.", rpm: "Raportări / min", validated: (n: string) => `${n}% validat`, maxWait: "Așteptare max", median: (n: number) => `${n}m mediană`, jurors: "Jurați conectați", total: (n: string) => `${n} total`, feed: "Feed live", phoneTitle: "Telefon · /p", simData: "date simulate",
+    ai: "asistent", aiOff: "șabloane RO/EN, fără cheie API", aiMock: "model de test (AI_MOCK)", calls: (n: number) => `${n} ${n === 1 ? "apel" : "apeluri"}`, tokens: "tokeni", rejects: (n: number) => `${n} respinse de filtru`, today: "de la pornirea serverului" },
+  en: { phone: "Pulse app preview", desk: "demo desk", title: "What the jury sees now", close: "Close", end: "End the set", nextSet: "next set", ended: (a: string) => `Set ended: ${a}`,
+    ask: "Ask the jury", phones: (n: number) => `${n} phones connected`, asked: "Question sent to every juror", wifiOn: "Restore Wi-Fi", wifiOff: "Cut Wi-Fi", simNow: "now: simulated feed", toSim: "switches to simulated feed", wifiBack: "Wi-Fi back", wifiDown: "Wi-Fi down · SIM on",
+    reset: "Reset", resetMeta: "back to 20:05", resetAsk: "Reset the demo to 20:05?", resetDone: "Demo reset", speed: "speed", speedLog: (n: number) => `Speed ×${n}`, resumed: "Clock resumed", paused: "Clock paused", resume: "Resume", pause: "Pause", jumpLog: "Jump to before the headliner", jump: "jump to headliner",
+    log: "Action log", empty: "Empty. Start with E.", rpm: "Reports / min", validated: (n: string) => `${n}% validated`, maxWait: "Max wait", median: (n: number) => `${n}m median`, jurors: "Jurors connected", total: (n: string) => `${n} total`, feed: "Live feed", phoneTitle: "Phone · /p", simData: "simulated data",
+    ai: "assistant", aiOff: "RO/EN templates, no API key", aiMock: "test model (AI_MOCK)", calls: (n: number) => `${n} ${n === 1 ? "call" : "calls"}`, tokens: "tokens", rejects: (n: number) => `${n} rejected by the guard`, today: "since the server started" },
+};
+const kTokens = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
 
 // phone frame: 390x844 screen, ~34px top bezel (status-bar band with the notch), 10px side bezel, 14px chin
 const SCREEN_W = 390, SCREEN_H = 844, BEZEL_TOP = 34, BEZEL_SIDE = 10, BEZEL_BOTTOM = 14;
@@ -21,7 +37,7 @@ function useViewport() {
   return vp;
 }
 
-function PhoneFrame({ scale }: { scale: number }) {
+function PhoneFrame({ scale, title }: { scale: number; title: string }) {
   return (
     <div style={{ width: FRAME_W * scale, height: FRAME_H * scale }} className="shrink-0">
       <div style={{ width: FRAME_W, height: FRAME_H, transform: `scale(${scale})`, transformOrigin: "top left" }} className="relative rounded-[52px] border-2 border-surface-3 bg-black shadow-xl">
@@ -29,7 +45,7 @@ function PhoneFrame({ scale }: { scale: number }) {
           <span className="h-[18px] w-[104px] rounded-full bg-surface-2" />
           <span className="absolute left-[calc(50%+34px)] h-[8px] w-[8px] rounded-full bg-surface-3" />
         </div>
-        <iframe title="Previzualizare aplicația Pulse" src="/p?mock=1" className="absolute border-0 bg-bg" style={{ left: BEZEL_SIDE, top: BEZEL_TOP, width: SCREEN_W, height: SCREEN_H, borderRadius: 30 }} />
+        <iframe title={title} src="/p?mock=1" className="absolute border-0 bg-bg" style={{ left: BEZEL_SIDE, top: BEZEL_TOP, width: SCREEN_W, height: SCREEN_H, borderRadius: 30 }} />
         <span className="absolute bottom-[4px] left-1/2 h-[4px] w-[120px] -translate-x-1/2 rounded-full bg-surface-3" />
       </div>
     </div>
@@ -42,6 +58,11 @@ export function DemoPanel({ pulse, close }: { pulse: ReturnType<typeof useOpsPul
   const vp = useViewport();
   const log = useDemoLog();
   const [flash, setFlash] = useState("");
+  const lang = useOpsLang();
+  const t = L[lang];
+  const report = useT().live.report;
+  const feedLine = (txt: string) => { const m = txt.match(/^Raport (\w) la (.+)$/); return m ? report(m[1]!, m[2]!) : txt; };
+  const status = useAssistant().status;
   const maxWait = Math.max(0, ...w.facilities.map((f) => f.waitMin));
   const artist = w.nextWave?.artist ?? (LINEUP.find((s) => s.id === "m2")?.artist ?? "");
 
@@ -78,37 +99,52 @@ export function DemoPanel({ pulse, close }: { pulse: ReturnType<typeof useOpsPul
     <Card className="p-4">
       <div className="flex items-start justify-between">
         <div>
-          <span className="label-mono">regie demo</span>
-          <h1 className="h-section mt-1 text-[19px]">Ce vede juriul acum</h1>
+          <span className="label-mono">{t.desk}</span>
+          <h1 className="h-section mt-1 text-[19px]">{t.title}</h1>
         </div>
-        {close && <button onClick={close} aria-label="Închide" className="text-muted hover:text-ink"><X size={18} /></button>}
+        {close && <button onClick={close} aria-label={t.close} className="text-muted hover:text-ink"><X size={18} /></button>}
       </div>
       <div className="mt-4 grid grid-cols-2 gap-2">
-        {key("E", "Termină setul", w.nextWave?.artist ?? "următorul set", () => run({ type: "end_set_now" }, `Set încheiat: ${artist}`), "primary")}
-        {key("Q", "Întreabă juriul", `${w.stats.humanDevices} telefoane conectate`, () => run({ type: "fire_question" }, "Întrebare trimisă tuturor juraților"))}
-        {key("W", wifiDown ? "Repornește Wi-Fi" : "Taie Wi-Fi", wifiDown ? "acum: feed simulat" : "trece pe feed simulat", () => run({ type: "wifi_down", down: !wifiDown }, wifiDown ? "Wi-Fi reconectat" : "Wi-Fi picat · SIM activ"))}
-        {key("R", "Resetează", "înapoi la 20:05", () => { if (window.confirm("Resetezi demo-ul la ora 20:05?")) run({ type: "reset" }, "Demo resetat"); }, "danger")}
+        {key("E", t.end, w.nextWave?.artist ?? t.nextSet, () => run({ type: "end_set_now" }, t.ended(artist)), "primary")}
+        {key("Q", t.ask, t.phones(w.stats.humanDevices), () => run({ type: "fire_question" }, t.asked))}
+        {key("W", wifiDown ? t.wifiOn : t.wifiOff, wifiDown ? t.simNow : t.toSim, () => run({ type: "wifi_down", down: !wifiDown }, wifiDown ? t.wifiBack : t.wifiDown))}
+        {key("R", t.reset, t.resetMeta, () => { if (window.confirm(t.resetAsk)) run({ type: "reset" }, t.resetDone); }, "danger")}
       </div>
       <div className="mt-4 flex items-center justify-between gap-3 border-t border-line pt-3">
         <div className="flex items-center gap-2">
-          <span className="label-mono">viteză</span>
+          <span className="label-mono">{t.speed}</span>
           <div className="flex overflow-hidden rounded-md border border-line-strong">
             {[1, 3, 10, 30].map((s) => (
-              <button key={s} onClick={() => run({ type: "set_speed", speed: s }, `Viteză ×${s}`)} className={cx("px-2.5 py-1.5 font-mono text-[11px] transition-colors", w.clock.speed === s ? "bg-ink text-bg" : "text-ink-2 hover:text-ink")}>
+              <button key={s} onClick={() => run({ type: "set_speed", speed: s }, t.speedLog(s))} className={cx("px-2.5 py-1.5 font-mono text-[11px] transition-colors", w.clock.speed === s ? "bg-ink text-bg" : "text-ink-2 hover:text-ink")}>
                 ×{s}
               </button>
             ))}
           </div>
         </div>
         <div className="flex items-center gap-3 text-[12px]">
-          <button className="flex items-center gap-1 text-ink-2 hover:text-ink" onClick={() => run({ type: "pause", paused: !w.clock.paused }, w.clock.paused ? "Ceas reluat" : "Ceas oprit")}>
+          <button className="flex items-center gap-1 text-ink-2 hover:text-ink" onClick={() => run({ type: "pause", paused: !w.clock.paused }, w.clock.paused ? t.resumed : t.paused)}>
             {w.clock.paused ? <Play size={13} /> : <Pause size={13} />}
-            {w.clock.paused ? "Continuă" : "Pauză"}
+            {w.clock.paused ? t.resume : t.pause}
           </button>
-          <button className="text-ink-2 underline decoration-line-strong underline-offset-4 hover:text-ink" onClick={() => run({ type: "jump", t: 245 }, "Salt înainte de headliner")}>
-            sari la headliner
+          <button className="text-ink-2 underline decoration-line-strong underline-offset-4 hover:text-ink" onClick={() => run({ type: "jump", t: 245 }, t.jumpLog)}>
+            {t.jump}
           </button>
         </div>
+      </div>
+      <div className="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1 border-t border-line pt-3 font-mono text-[10.5px] text-muted">
+        <span className="label-mono">{t.ai}</span>
+        {status?.mode === "model" ? (
+          <>
+            <span className="text-ink">{status.mock ? t.aiMock : status.model}</span>
+            <span>{t.calls(status.calls)}</span>
+            <span>{kTokens(status.tokensIn + status.tokensOut)} {t.tokens}</span>
+            <span>${status.costUsd.toFixed(status.costUsd < 1 ? 4 : 2)}</span>
+            <span className={status.guardRejects ? "text-warn" : undefined}>{t.rejects(status.guardRejects)}</span>
+            <span>· {t.today}</span>
+          </>
+        ) : (
+          <span>{t.aiOff}</span>
+        )}
       </div>
     </Card>
   );
@@ -116,7 +152,7 @@ export function DemoPanel({ pulse, close }: { pulse: ReturnType<typeof useOpsPul
   const eventLog = (limit: number) => (
     <Card className="flex min-h-0 flex-1 flex-col p-3.5">
       <div className="flex items-center justify-between">
-        <h2 className="h-section">Jurnal acțiuni</h2>
+        <h2 className="h-section">{t.log}</h2>
         <span className="font-mono text-[10.5px] text-muted">{log.length}</span>
       </div>
       <div className="mt-2 min-h-0 flex-1 overflow-y-auto">
@@ -129,7 +165,7 @@ export function DemoPanel({ pulse, close }: { pulse: ReturnType<typeof useOpsPul
               </motion.div>
             ))
           ) : (
-            <p className="py-2 text-xs text-muted">Gol. Începe cu E.</p>
+            <p className="py-2 text-xs text-muted">{t.empty}</p>
           )}
         </AnimatePresence>
       </div>
@@ -144,25 +180,25 @@ export function DemoPanel({ pulse, close }: { pulse: ReturnType<typeof useOpsPul
   const stats = (
         <div className="grid grid-cols-3 divide-x divide-line panel rounded-xl border border-line py-3">
           <div className="px-3.5">
-            <Eyebrow>Raportări / min</Eyebrow>
+            <Eyebrow>{t.rpm}</Eyebrow>
             <div className="mt-1 whitespace-nowrap font-mono text-[20px] font-semibold leading-none tabular-nums">
               <CountUp value={w.stats.reportsPerMin} />
             </div>
-            <span className="mt-1.5 block truncate font-mono text-[10.5px] text-muted">{w.stats.validatedPct.toFixed(0)}% validat</span>
+            <span className="mt-1.5 block truncate font-mono text-[10.5px] text-muted">{t.validated(w.stats.validatedPct.toFixed(0))}</span>
           </div>
           <div className="px-3.5">
-            <Eyebrow>Așteptare max</Eyebrow>
+            <Eyebrow>{t.maxWait}</Eyebrow>
             <div className="mt-1 whitespace-nowrap font-mono text-[20px] font-semibold leading-none tabular-nums">
               <CountUp value={maxWait} format="min" />
             </div>
-            <span className="mt-1.5 block truncate font-mono text-[10.5px] text-muted">{Math.round(w.stats.medianResolveMin)}m mediană</span>
+            <span className="mt-1.5 block truncate font-mono text-[10.5px] text-muted">{t.median(Math.round(w.stats.medianResolveMin))}</span>
           </div>
           <div className="px-3.5">
-            <Eyebrow>Jurați conectați</Eyebrow>
+            <Eyebrow>{t.jurors}</Eyebrow>
             <div className="mt-1 whitespace-nowrap font-mono text-[20px] font-semibold leading-none tabular-nums">
               <CountUp value={w.stats.humanDevices} />
             </div>
-            <span className="mt-1.5 block truncate font-mono text-[10.5px] text-muted">{w.stats.activeDevices.toLocaleString("ro-RO")} total</span>
+            <span className="mt-1.5 block truncate font-mono text-[10.5px] text-muted">{t.total(w.stats.activeDevices.toLocaleString(locale(lang)))}</span>
           </div>
         </div>
 
@@ -170,7 +206,7 @@ export function DemoPanel({ pulse, close }: { pulse: ReturnType<typeof useOpsPul
   const feed = (
         <Card className="flex min-h-0 flex-1 flex-col p-3.5">
           <div className="flex items-center justify-between border-b border-line pb-2.5">
-            <h2 className="h-section">Feed live</h2>
+            <h2 className="h-section">{t.feed}</h2>
             <span className="flex items-center gap-1.5 font-mono text-[10.5px] text-neon">
               <Activity size={12} /> {w.feed.toUpperCase()}
             </span>
@@ -180,7 +216,7 @@ export function DemoPanel({ pulse, close }: { pulse: ReturnType<typeof useOpsPul
               // report ids can repeat once the engine trims old reports, so the position is part of the key
               <div key={`${x.id}-${i}`} className="flex gap-2 border-b border-line py-2 text-xs leading-4">
                 <span className="shrink-0 font-mono text-muted">{formatClock(x.at)} ·</span>
-                <span className="min-w-0 truncate text-ink-2">{x.text}</span>
+                <span className="min-w-0 truncate text-ink-2">{feedLine(x.text)}</span>
               </div>
             ))}
           </div>
@@ -206,10 +242,10 @@ export function DemoPanel({ pulse, close }: { pulse: ReturnType<typeof useOpsPul
 
       <Card className="flex min-h-0 flex-col items-center p-3">
         <div className="mb-2 flex w-full items-baseline justify-between gap-6">
-          <Eyebrow>Telefon · /p</Eyebrow>
-          <span className="font-mono text-[10.5px] text-muted">date simulate</span>
+          <Eyebrow>{t.phoneTitle}</Eyebrow>
+          <span className="font-mono text-[10.5px] text-muted">{t.simData}</span>
         </div>
-        <PhoneFrame scale={scale} />
+        <PhoneFrame scale={scale} title={t.phone} />
       </Card>
 
       <div className="flex min-h-0 flex-col gap-3">

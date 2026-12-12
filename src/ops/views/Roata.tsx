@@ -5,17 +5,32 @@ import { useOpsPulse } from "../data";
 import { Card, cx, Eyebrow } from "../kit/primitives";
 import { CountUp } from "../kit/CountUp";
 import { BudgetGauge } from "../kit/BudgetGauge";
+import { useOpsLang, type OpsLang } from "../i18n";
+
+const L = {
+  ro: { waiting: "Se așteaptă următorul spin", title: "Roata Pulse", sub: "raportări validate → recompense", active: "Roata activă", spins: "Spinuri azi", awarded: "premii acordate", costBudget: "Cost azi · buget", of: (n: string) => `din ${n} lei`, budget: "buget", costSpin: "Cost estimat / spin", eligible: "șanse eligibile, live", deviceCap: "Plafon dispozitiv", perDay: "spinuri / zi",
+    oddsTitle: "Probabilități și stoc", oddsSub: "Modifică greutatea pentru a regla șansele live.", thresholds: (a: number, b: number) => `Praguri: ${a} · bonus la ${b}`, cols: ["Premiu", "Partener", "Greutate", "Șansă", "Stoc", "Câștigate / plafon", "Cost"], guaranteed: "GARANTAT · COST 0", weight: "Greutate", stock: "Stoc", unlimited: "∞ nelimitat",
+    wheel: "Roată live", spinning: "se învârte…", idle: "în așteptare", lastWin: "Ultimul câștig", settings: "Setări roată", perDevice: "Spinuri / zi / dispozitiv", rules: "Regulament public ↗", locale: "ro-RO" },
+  en: { waiting: "Waiting for the next spin", title: "Pulse wheel", sub: "validated reports → rewards", active: "Wheel on", spins: "Spins today", awarded: "prizes given", costBudget: "Cost today · budget", of: (n: string) => `of ${n} lei`, budget: "budget", costSpin: "Expected cost / spin", eligible: "eligible odds, live", deviceCap: "Device cap", perDay: "spins / day",
+    oddsTitle: "Odds and stock", oddsSub: "Change a weight to tune the live odds.", thresholds: (a: number, b: number) => `Thresholds: ${a} · bonus at ${b}`, cols: ["Prize", "Partner", "Weight", "Chance", "Stock", "Won / cap", "Cost"], guaranteed: "GUARANTEED · COST 0", weight: "Weight", stock: "Stock", unlimited: "∞ unlimited",
+    wheel: "Live wheel", spinning: "spinning…", idle: "waiting", lastWin: "Last win", settings: "Wheel settings", perDevice: "Spins / day / device", rules: "Public rules ↗", locale: "en-GB" },
+};
 
 const palette = ["var(--color-neon)", "var(--color-info)", "var(--color-warn)", "var(--color-ai)", "var(--color-ok-2)"];
 const FALLBACK_COLOR = "var(--color-ink-2)";
-const SHORT: Record<string, string> = { fast_lane: "Fast Lane", nibiru: "NIBIRU", disc5: "Reducere 5%", drink: "Băutură -50%", stickers: "Stickere", badge: "Badge" };
-const shortName = (p: Prize) => SHORT[p.id] ?? (p.name.ro.length > 14 ? `${p.name.ro.slice(0, 13).trim()}…` : p.name.ro);
+const SHORT: Record<OpsLang, Record<string, string>> = {
+  ro: { fast_lane: "Fast Lane", nibiru: "NIBIRU", disc5: "Reducere 5%", drink: "Băutură -50%", stickers: "Stickere", badge: "Badge" },
+  en: { fast_lane: "Fast Lane", nibiru: "NIBIRU", disc5: "5% off", drink: "Drink -50%", stickers: "Stickers", badge: "Badge" },
+};
+const shortName = (p: Prize, lang: OpsLang) => SHORT[lang][p.id] ?? (p.name[lang].length > 14 ? `${p.name[lang].slice(0, 13).trim()}…` : p.name[lang]);
 const polar = (cx: number, cy: number, r: number, a: number) => [cx + r * Math.cos((a - 90) * Math.PI / 180), cy + r * Math.sin((a - 90) * Math.PI / 180)] as const;
 const wedge = (cx: number, cy: number, r: number, a0: number, a1: number) => { const [x0, y0] = polar(cx, cy, r, a0), [x1, y1] = polar(cx, cy, r, a1); return `M ${cx} ${cy} L ${x0} ${y0} A ${r} ${r} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${x1} ${y1} Z`; };
 
 export function Wheel({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
   const wheel = pulse.world!.wheel;
   const reduce = useReducedMotion();
+  const lang = useOpsLang();
+  const t = L[lang];
   const eligible = wheel.prizes.filter((p) => p.isFallback || (p.stock > 0 && p.wonToday < p.dailyCap && wheel.spentTodayLei + p.unitCostLei <= wheel.dailyBudgetLei));
   const weightTotal = eligible.reduce((n, p) => n + p.weight, 0) || 1;
   let paletteIdx = 0;
@@ -62,50 +77,50 @@ export function Wheel({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
     });
   }, [wheel.prizes, odds.map((o) => o.probability).join(",")]);
 
-  const lastWin = pulse.world!.recentFeed.find((x) => x.type === "spin")?.text ?? "Se așteaptă următorul spin";
+  const lastWin = pulse.world!.recentFeed.find((x) => x.type === "spin")?.text ?? t.waiting;
 
   return (
     <div className="space-y-4">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex items-baseline gap-3">
-          <h1 className="display text-[32px] leading-none lg:text-[40px]">Roata Pulse</h1>
-          <span className="font-mono text-xs text-muted">raportări validate → recompense</span>
+          <h1 className="display text-[32px] leading-none lg:text-[40px]">{t.title}</h1>
+          <span className="font-mono text-xs text-muted">{t.sub}</span>
         </div>
         <label className="flex items-center gap-2 text-xs text-ink-2">
           <input type="checkbox" checked={wheel.enabled} onChange={(e) => pulse.updateWheel({ enabled: e.target.checked })} className="accent-neon" />
-          Roata activă
+          {t.active}
         </label>
       </header>
 
       {/* Single Horizontal KPI Bar */}
       <div className="grid grid-cols-2 gap-y-3 lg:grid-cols-4 lg:gap-y-0 lg:divide-x divide-line panel rounded-xl border border-line py-3">
         <div className="px-4">
-          <Eyebrow>Spinuri azi</Eyebrow>
+          <Eyebrow>{t.spins}</Eyebrow>
           <div className="mt-1 flex items-baseline gap-2">
             <span className="font-mono text-[24px] font-semibold leading-none tabular-nums"><CountUp value={spins} /></span>
-            <span className="font-mono text-[10.5px] text-muted">premii acordate</span>
+            <span className="font-mono text-[10.5px] text-muted">{t.awarded}</span>
           </div>
         </div>
         <div className="flex items-center justify-between gap-3 px-4">
           <div>
-            <Eyebrow>Cost azi · buget</Eyebrow>
+            <Eyebrow>{t.costBudget}</Eyebrow>
             <div className="mt-1 font-mono text-[20px] font-semibold leading-none tabular-nums"><CountUp value={wheel.spentTodayLei} format="lei" /></div>
-            <div className="mt-1 font-mono text-[10px] text-muted">din {wheel.dailyBudgetLei.toLocaleString("ro-RO")} lei</div>
+            <div className="mt-1 font-mono text-[10px] text-muted">{t.of(wheel.dailyBudgetLei.toLocaleString(t.locale))}</div>
           </div>
-          <BudgetGauge value={wheel.spentTodayLei} max={wheel.dailyBudgetLei} label="buget" />
+          <BudgetGauge value={wheel.spentTodayLei} max={wheel.dailyBudgetLei} label={t.budget} />
         </div>
         <div className="px-4">
-          <Eyebrow>Cost estimat / spin</Eyebrow>
+          <Eyebrow>{t.costSpin}</Eyebrow>
           <div className="mt-1 flex items-baseline gap-2">
             <span className="font-mono text-[24px] font-semibold leading-none tabular-nums"><CountUp value={cost} format="lei" /></span>
-            <span className="font-mono text-[10.5px] text-muted">șanse eligibile, live</span>
+            <span className="font-mono text-[10.5px] text-muted">{t.eligible}</span>
           </div>
         </div>
         <div className="px-4">
-          <Eyebrow>Plafon dispozitiv</Eyebrow>
+          <Eyebrow>{t.deviceCap}</Eyebrow>
           <div className="mt-1 flex items-baseline gap-2">
             <span className="font-mono text-[24px] font-semibold leading-none tabular-nums"><CountUp value={wheel.spinsPerDayCap} /></span>
-            <span className="font-mono text-[10.5px] text-muted">spinuri / zi</span>
+            <span className="font-mono text-[10.5px] text-muted">{t.perDay}</span>
           </div>
         </div>
       </div>
@@ -115,16 +130,16 @@ export function Wheel({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
           <Card className="overflow-hidden p-0">
             <div className="flex items-center justify-between border-b border-line px-4 py-3">
               <div>
-                <h2 className="h-section">Probabilități și stoc</h2>
-                <div className="mt-0.5 text-xs text-muted">Modifică greutatea pentru a regla șansele live.</div>
+                <h2 className="h-section">{t.oddsTitle}</h2>
+                <div className="mt-0.5 text-xs text-muted">{t.oddsSub}</div>
               </div>
-              <div className="font-mono text-[11px] text-muted">Praguri: {wheel.thresholds[0]} · bonus la {wheel.thresholds[1]}</div>
+              <div className="font-mono text-[11px] text-muted">{t.thresholds(wheel.thresholds[0], wheel.thresholds[1])}</div>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[680px] text-left text-xs">
                 <thead className="label-mono border-b border-line bg-surface-2/60">
                   <tr>
-                    {["Premiu", "Partener", "Greutate", "Șansă", "Stoc", "Câștigate / plafon", "Cost"].map((x) => (
+                    {t.cols.map((x) => (
                       <th key={x} className="px-3 py-3">{x}</th>
                     ))}
                   </tr>
@@ -136,13 +151,13 @@ export function Wheel({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
                       <tr key={p.id} className="border-t border-line transition hover:bg-surface-2">
                         <td className="px-3 py-3 font-semibold text-ink">
                           <span className="mr-2 inline-block h-2 w-2 rounded-full align-middle" style={{ background: p.color }} />
-                          {p.name.ro}
-                          {p.isFallback && <div className="mt-0.5 font-mono text-[9.5px] text-neon">GARANTAT · COST 0</div>}
+                          {p.name[lang]}
+                          {p.isFallback && <div className="mt-0.5 font-mono text-[9.5px] text-neon">{t.guaranteed}</div>}
                         </td>
                         <td className="px-3 text-muted">{p.partner ?? "—"}</td>
                         <td className="px-3">
                           <input
-                            aria-label={`Greutate ${p.name.ro}`}
+                            aria-label={`${t.weight} ${p.name[lang]}`}
                             type="number"
                             min="0"
                             value={p.weight}
@@ -153,10 +168,10 @@ export function Wheel({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
                         <td className="px-3 font-mono text-neon"><CountUp value={p.probability} format="pct1" /></td>
                         <td className="px-3">
                           {p.isFallback ? (
-                            <span className="font-mono text-xs text-muted">∞ nelimitat</span>
+                            <span className="font-mono text-xs text-muted">{t.unlimited}</span>
                           ) : (
                             <input
-                              aria-label={`Stoc ${p.name.ro}`}
+                              aria-label={`${t.stock} ${p.name[lang]}`}
                               type="number"
                               min="0"
                               value={p.stock}
@@ -193,8 +208,8 @@ export function Wheel({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
         <div className="col-span-12 lg:col-span-4 space-y-4">
           <Card className="flex flex-col items-center p-4">
             <div className="flex w-full items-center justify-between">
-              <h2 className="h-section">Roată live</h2>
-              <span className="font-mono text-[10.5px] text-muted">{spinning ? "se învârte…" : "în așteptare"}</span>
+              <h2 className="h-section">{t.wheel}</h2>
+              <span className="font-mono text-[10.5px] text-muted">{spinning ? t.spinning : t.idle}</span>
             </div>
             <div className="relative mt-4 w-full max-w-[280px]" style={{ aspectRatio: "1" }}>
               <div className="absolute -top-3 left-1/2 z-10 -translate-x-1/2 text-neon">▼</div>
@@ -210,7 +225,7 @@ export function Wheel({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
                         <motion.path d={wedge(120, 120, 112, a0, a1)} animate={{ d: wedge(120, 120, 112, a0, a1) }} transition={{ type: "spring", stiffness: 100, damping: 18 }} fill={p.color} fillOpacity={.55} stroke="var(--color-bg)" strokeWidth="1.5" />
                         {pct >= 4 && (
                           <text x={flip ? 120 - 100 : 120 + 100} y={120} dy={3.3} textAnchor={flip ? "start" : "end"} transform={`rotate(${flip ? mid + 90 : mid - 90},120,120)`} fill="var(--color-bg)" fontSize="9.5" fontWeight="800" style={{ pointerEvents: "none" }}>
-                            {shortName(p)}
+                            {shortName(p, lang)}
                           </text>
                         )}
                       </g>
@@ -224,7 +239,7 @@ export function Wheel({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
             <style>{"@keyframes wheel-idle{to{transform:rotate(360deg)}}"}</style>
             <div className="mt-4 flex w-full items-center justify-between rounded-md border border-line bg-surface-2 px-3 py-2">
               <div>
-                <Eyebrow>Ultimul câștig</Eyebrow>
+                <Eyebrow>{t.lastWin}</Eyebrow>
                 <div className="mt-1 text-xs font-semibold">{lastWin}</div>
               </div>
               <span className="text-neon">✦</span>
@@ -232,12 +247,12 @@ export function Wheel({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
           </Card>
 
           <Card className="p-4">
-            <h2 className="h-section">Setări roată</h2>
+            <h2 className="h-section">{t.settings}</h2>
             <label className="mt-3 block text-xs text-muted">
-              Spinuri / zi / dispozitiv
+              {t.perDevice}
               <input type="number" min="1" value={wheel.spinsPerDayCap} onChange={(e) => pulse.updateWheel({ spinsPerDayCap: +e.target.value })} className="mt-1 w-full rounded border border-line bg-surface-2 p-2 font-mono text-ink" />
             </label>
-            <a href="/p/roata" className="mt-3 inline-block text-xs text-neon hover:underline">Regulament public ↗</a>
+            <a href="/p/roata" className="mt-3 inline-block text-xs text-neon hover:underline">{t.rules}</a>
           </Card>
         </div>
       </div>

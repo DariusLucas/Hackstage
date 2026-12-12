@@ -60,6 +60,8 @@ export function bootAssistant() {
   socket.on("assist:chunk", p => set(s => ({ ...s, turns: s.turns.map(t => t.id === p.id && t.streaming ? { ...t, text: p.text } : t) })));
   socket.on("assist:done", a => finish(a as AssistAnswer));
   socket.on("connect", () => { socket.emit("ops:assist:lang", { lang: getOpsLang() }); });
+  // the shared socket may already be connected (hello sent) before the assistant boots
+  if (socket.connected) socket.emit("ops:assist:lang", { lang: getOpsLang() });
   // offline: rebuild the template briefing from the local simulation every 2 s
   localTimer = window.setInterval(refreshLocalBriefing, 2000);
   void localTimer;

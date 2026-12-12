@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { Download, Pause, Play, Plus, RotateCcw, Trash2, Upload, Zap } from "lucide-react";
 import { formatClock } from "@shared/time";
-import { EVENT_PEOPLE, GROUP_ORDER, manualPlaces, parseRange, placeById, readPlace, throughput, unitsFor, validateEntry, type EntryError, type EventKind, type EventSize, type ManualEntry, type ManualPlace } from "@shared/engine/manual";
+import { EVENT_PEOPLE, GROUP_ORDER, manualPlaces, parseRange, placeById, readPlace, validateEntry, type EntryError, type EventKind, type EventSize, type ManualEntry, type ManualPlace } from "@shared/engine/manual";
 import { waitText } from "@/ui/map/crowd";
 import { useOpsPulse } from "../data";
 import { cx, Card, Eyebrow } from "../kit/primitives";
@@ -203,29 +203,10 @@ function AddCard({ pulse, places }: { pulse: ReturnType<typeof useOpsPulse>; pla
               : preview?.wait ? <span className="text-ink-2">{m.previewWait(waitText(preview.wait))}</span>
               : preview && place.capacity ? <span className="text-ink-2">{m.previewCrowd(Math.round((preview.mid / place.capacity) * 100))}</span> : null}
           </p>
-          {place.facility && <UnitsRow pulse={pulse} place={place} />}
         </div>
       )}
       <p aria-live="polite" className={cx("mt-2 min-h-5 text-[12.5px] font-semibold", msg?.ok ? "text-neon" : "text-crit")}>{msg?.text}</p>
     </Card>
-  );
-}
-
-export function UnitsRow({ pulse, place }: { pulse: ReturnType<typeof useOpsPulse>; place: ManualPlace }) {
-  const m = useMT();
-  const units = pulse.world?.manual?.units ?? {};
-  const n = unitsFor(place, units);
-  const changed = units[place.id] !== undefined;
-  const set = (v: number) => pulse.manual.setUnits(place.id, Math.max(1, Math.min(500, v)));
-  return (
-    <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-line pt-2 text-[12.5px]">
-      <span className="text-muted">{m.units}:</span>
-      <button aria-label="-" onClick={() => set(n - 1)} className="grid h-8 w-8 place-items-center rounded-lg border border-line-strong font-bold">−</button>
-      <span className="min-w-8 text-center font-mono text-[15px] font-bold">{n}</span>
-      <button aria-label="+" onClick={() => set(n + 1)} className="grid h-8 w-8 place-items-center rounded-lg border border-line-strong font-bold">+</button>
-      <span className="text-muted">{m.unitName[place.group]} · {Math.round(throughput(place, units) * 10) / 10} {m.perMin}</span>
-      {changed && <button onClick={() => pulse.manual.setUnits(place.id, null)} className="text-[12px] font-semibold text-info underline">{m.unitsReset}</button>}
-    </div>
   );
 }
 

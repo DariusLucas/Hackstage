@@ -1,20 +1,20 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, MoveRight, TrendingDown, TrendingUp, X, Zap } from "lucide-react";
-import { alternativeFor, manualPlaces, valueAt, type ManualPlace, type PlaceReading } from "@shared/engine/manual";
+import { alternativeFor, manualPlaces, presumedCause, valueAt, type ManualPlace, type PlaceReading } from "@shared/engine/manual";
 import { rangeText, waitText } from "@/ui/map/crowd";
 import { useOpsPulse } from "../data";
 import { cx, Card, Eyebrow } from "../kit/primitives";
 import { MapView } from "../map/MapView";
 import { useOpsLang } from "../i18n";
 import { useMT } from "../manual/text";
-import { ClockCard, UnitsRow, toClock } from "./Simulate";
+import { ClockCard, toClock } from "./Simulate";
 
 const statusColor = (s: PlaceReading["status"]) => s === "critical" ? "var(--color-crit)" : s === "busy" ? "var(--color-warn)" : "var(--color-ok)";
 
 /**
  * Live in manual data mode: only places with the organizer's data, waits as "~middle (range)", the busiest list,
- * and for a picked place its evening timeline, open units and a calmer alternative.
+ * and for a picked place its evening timeline, its presumed cause and a calmer alternative.
  */
 export function ManualLive({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
   const w = pulse.world!;
@@ -121,6 +121,8 @@ function PlaceDetail({ pulse, place, onClose }: { pulse: ReturnType<typeof useOp
   const mine = view.entries.filter((e) => e.placeId === place.id);
   const alt = r ? alternativeFor(place.id, view.places, view.units) : undefined;
   const altName = alt ? manualPlaces().find((p) => p.id === alt.to)?.name : "";
+  const cause = r ? presumedCause(place.id, view.entries, w.clock.t, w.venueId) : null;
+  const causeLine = cause ? m.causeText(cause.kind, cause.size ? m.sizes[cause.size] : "", manualPlaces().find((p) => p.id === cause.anchorId)?.name ?? "", toClock(cause.at)) : "";
   return (
     <Card className="p-3">
       <div className="flex items-start gap-2">
@@ -134,11 +136,11 @@ function PlaceDetail({ pulse, place, onClose }: { pulse: ReturnType<typeof useOp
             <span className="text-[13px] text-muted">{r.wait ? `min ${m.wait} (${Math.round(r.wait.lo)}-${Math.round(r.wait.hi)})` : m.present}</span>
           </div>
           <div className="mt-1 text-[12.5px] text-ink-2">{rangeText(r.min, r.max, lang)} {r.measure === "queue" ? m.inLine : m.present} · {r.source === "typed" ? m.typed : r.source === "button" ? m.forecast : m.mixed}</div>
+          {causeLine && <div data-testid="cause" className="mt-2 rounded-lg border border-line px-2.5 py-2"><Eyebrow>{m.cause}</Eyebrow><p className="mt-0.5 text-[12.5px] leading-snug text-ink">{causeLine}</p></div>}
           {r.measure === "queue" && <p className={cx("mt-2 rounded-lg px-2.5 py-2 text-[12.5px] leading-snug", alt ? "bg-info/10 text-ink" : "bg-surface-3 text-muted")}>{alt ? m.alternative(altName ?? "", Math.round(alt.toWait), Math.max(1, alt.walkMin), alt.room) : r.status === "ok" ? m.calm : m.noAlternative}</p>}
         </div>
       )}
       {mine.length > 0 && <Timeline entries={mine} now={w.clock.t} capacity={place.capacity} />}
-      {place.facility && <UnitsRow pulse={pulse} place={place} />}
     </Card>
   );
 }

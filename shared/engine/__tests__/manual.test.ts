@@ -135,3 +135,20 @@ describe("manual data mode", () => {
     const t0 = performance.now(); for (let i = 0; i < 20; i++) { w.tick(0.25); w.snapshot(); } expect(performance.now() - t0).toBeLessThan(1500);
   });
 });
+
+describe("presumed cause", () => {
+  it("names the button behind a place's values, and the headliner's end after 60 min", async () => {
+    const { createManualState, eventEntries, presumedCause, HEADLINER_SET_MIN } = await import("../manual");
+    const m = createManualState(); let i = 0;
+    m.entries.push(...eventEntries({ kind: "headliner_start", size: "big", anchorId: "stage:main", t: 240 }, m, () => "g" + i++));
+    expect(presumedCause("stage:main", m.entries, 250)?.kind).toBe("headliner_start");
+    const end = presumedCause("stage:main", m.entries, 240 + HEADLINER_SET_MIN + 5);
+    expect(end?.kind).toBe("headliner_ended");
+    expect(end?.at).toBe(240 + HEADLINER_SET_MIN);
+    const toilet = m.entries.find((e) => e.placeId.startsWith("wc_"))!;
+    expect(presumedCause(toilet.placeId, m.entries, 240 + HEADLINER_SET_MIN + 10)?.kind).toBe("headliner_ended");
+    m.entries.push({ id: "x", venueId: m.entries[0]!.venueId, placeId: "food_kfc", min: 40, max: 80, t: 100, source: "typed" });
+    expect(presumedCause("food_kfc", m.entries, 120)?.kind).toBe("typed");
+    expect(presumedCause("food_kfc", m.entries, 90)).toBeNull();
+  });
+});

@@ -322,3 +322,30 @@ export function eventEntries(input: EventInput, state: ManualState, ids: () => s
   return out;
 }
 
+
+// ---------------------------------------------------------------------------------------------- presumed cause
+
+export interface PresumedCause { kind: EventKind | "headliner_ended" | "typed"; size?: EventSize; anchorId?: string; at: number }
+
+/** Why a place looks the way it does at minute t: the button press behind its current values (or "typed" when only the organizer's own numbers explain it). A presumption from the inputs, not a fact. */
+export function presumedCause(placeId: string, entries: ManualEntry[], t: number, venueId: VenueId = VENUE_ID): PresumedCause | null {
+  const mine = entries.filter((e) => e.venueId === venueId && e.placeId === placeId && e.t <= t + 0.01);
+  if (!mine.length) return null;
+  const groups = new Map<string, ManualEntry[]>();
+  for (const e of entries) if (e.venueId === venueId && e.groupId && e.source === "button") (groups.get(e.groupId) ?? groups.set(e.groupId, []).get(e.groupId)!).push(e);
+  let best: { c: PresumedCause; start: number } | null = null;
+  for (const all of groups.values()) {
+    const here = all.filter((e) => e.placeId === placeId);
+    if (!here.length) continue;
+    const s = Math.min(...here.map((e) => e.t)), end = Math.max(...here.map((e) => e.t));
+    if (t < s - 0.01 || t > end + 0.01) continue;
+    const [kind, size, anchorId] = (all[0]!.groupLabel ?? "").split("|") as [EventKind, EventSize, string];
+    const press = Math.min(...all.map((e) => e.t));
+    const ended = kind === "headliner_start" && (placeId === anchorId ? t >= press + HEADLINER_SET_MIN - 0.01 : s >= press + HEADLINER_SET_MIN - 0.01);
+    const c: PresumedCause = ended ? { kind: "headliner_ended", size, anchorId, at: press + HEADLINER_SET_MIN } : { kind, size, anchorId, at: press };
+    if (!best || s >= best.start) best = { c, start: s };
+  }
+  if (best) return best.c;
+  const lastTyped = mine.filter((e) => e.source === "typed").sort((a, b) => b.t - a.t)[0];
+  return lastTyped ? { kind: "typed", at: lastTyped.t } : null;
+}

@@ -28,7 +28,6 @@ export interface OpsPulse {
     reset(): void;
     event(input: { kind: EventKind; size: EventSize; anchorId: string; t?: number }): Promise<{ ok: boolean; count?: number; groupId?: string; error?: string }>;
     setMode(on: boolean): void;
-    setUnits(placeId: string, units: number | null): void;
     importData(data: { entries: Omit<ManualEntry, "id" | "venueId">[]; units?: Record<string, number> }): Promise<{ ok: boolean; count?: number }>;
   };
 }
@@ -112,7 +111,6 @@ export function useOpsPulse(): OpsPulse {
       reset: () => { if (!isSim()) raw("ops:manual:reset", {}); },
       event: input => isSim() ? Promise.resolve({ ok: false, error: "offline" }) : ack<{ ok: boolean; count?: number; groupId?: string; error?: string }>("ops:manual:event", input, { ok: false, error: "offline" }),
       setMode: on => { if (!isSim()) raw("ops:manual:mode", { on }); },
-      setUnits: (placeId, units) => { if (!isSim()) raw("ops:manual:units", { placeId, units }); },
       importData: data => isSim() ? Promise.resolve({ ok: false }) : ack<{ ok: boolean; count?: number }>("ops:manual:import", data, { ok: false }),
     },
     report: async () => { if (isSim()) return sim?.reportSummary() as PostEventReport; const r = await fetch("/api/report"); return await r.json() as PostEventReport; },

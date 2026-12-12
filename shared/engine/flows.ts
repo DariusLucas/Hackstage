@@ -7,13 +7,15 @@
  *  - moving dots = a mass balance of how those numbers change. A line that grows by 10 people a minute while it
  *    serves 6 a minute has 16 people a minute walking to it; a stage that drops from 40 000 to 13 000 in 15 minutes
  *    sends 1 800 people a minute away. Who goes where is matched by distance (a gravity model): people walk to the
- *    nearest places that need them. Routes are straight walking lines, not GPS tracks.
+ *    nearest places that need them. Routes follow the alleys of the real grounds (shared/map/nav.ts, A* on a grid
+ *    traced from the official map), and walking times use that path length. They are not GPS tracks.
  *
  * Privacy: this is an aggregate picture. No phone, bracelet or person is ever drawn; a dot is a share of a count.
  * Waze-style reports never create a headcount, so a place known only from reports pulses in its colour, with no dots.
  */
 import type { Facility, FacilityStatus, LineupSlot } from "../types";
-import { FACILITIES, STAGES } from "../venue";
+import { FACILITIES, STAGES, VENUE_ID } from "../venue";
+import { gateOutside, walkDistance } from "../map/nav";
 import { STAGE_CROWD, METERS_PER_UNIT, stagePeople } from "./density";
 import { STAGE_PREFIX, manualPlaces, readPlace, statusForCrowd, type ManualEntry, type ManualPlace, type PlaceReading } from "./manual";
 
@@ -47,7 +49,7 @@ export interface FlowRoute {
   to: FlowEnd;
   kind: FlowRouteKind;
   perMin: number;
-  /** walking time on the straight line, minutes */
+  /** walking time along the alleys, minutes */
   walkMin: number;
   /** people on the way right now = perMin x walkMin */
   walking: number;
@@ -73,8 +75,8 @@ const GRAVITY_L = 260;
 /** routes under this many people per minute are dropped (noise) */
 const MIN_PER_MIN = 0.5;
 const MAX_ROUTES = 80;
-/** rough number of dots the screen should hold at most */
-export const TARGET_DOTS = 3200;
+/** rough number of dots on screen: enough to read as a crowd, few enough to stay suggestive and light */
+export const TARGET_DOTS = 1200;
 const DOT_STEPS = [5, 10, 20, 25, 50, 100, 200, 250, 500, 1000];
 
 const dist = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -87,7 +89,9 @@ export function crowdCentre(stageId: string, x: number, y: number) {
 }
 
 /** The street side of an entrance: people queue up outside and walk in from there. */
-export function outsideOf(g: { x: number; y: number }) {
+export function outsideOf(g: { id?: string; x: number; y: number }) {
+  const known = g.id ? gateOutside(g.id) : undefined;
+  if (known) return known;
   const cx = 1330, cy = 600, d = Math.hypot(g.x - cx, g.y - cy) || 1;
   return { x: g.x + ((g.x - cx) / d) * 120, y: g.y + ((g.y - cy) / d) * 120 };
 }
@@ -189,7 +193,7 @@ export function computeFlows(nodes: FlowNode[]): FlowModel {
     const key = `${from.id}>${to.id}`;
     const cur = flows.get(key);
     if (cur) { cur.perMin += perMin; return; }
-    const walkMin = walkMinutes(dist(from, to));
+    const walkMin = walkMinutes(walkDistance(VENUE_ID, from, to));
     flows.set(key, { id: key, from, to, kind, perMin, walkMin, walking: 0, toStatus });
   };
   const end = (n: { id: string; x: number; y: number }): FlowEnd => ({ id: n.id, x: n.x, y: n.y });

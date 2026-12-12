@@ -196,7 +196,7 @@ export function FestivalMap({ facilities, selected, onPick, lang = "ro", variant
     <div ref={host} className="absolute inset-0 touch-none select-none" style={{ perspective: tilt ? 1400 : undefined, cursor: "grab" }}
       onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp} onClick={() => { if (info) closeInfo(); }}>
       <div className="absolute inset-0 transition-transform duration-500" style={{ transform: tilt ? "rotateX(18deg) scale(1.09) translateY(-2%)" : "none", transformOrigin: "50% 60%" }}>
-        <svg viewBox={`${view.x} ${view.y} ${view.w} ${view.h}`} preserveAspectRatio="xMidYMid meet" className="block h-full w-full" role="img" aria-label={`${layout.name} · map`}>
+        <svg viewBox={`${view.x} ${view.y} ${view.w} ${view.h}`} preserveAspectRatio="xMidYMid meet" className="block h-full w-full" style={{ overflow: "visible" }} role="img" aria-label={`${layout.name} · map`}>
           <BaseMap venue={venue}/>
           {/* live heat */}
           {heat && facilities.map((f) => { const m = FACILITIES.find((x) => x.id === f.id); return m && f.waitMin > 3 && f.status !== "closed" ? <circle key={`h${f.id}`} cx={m.x} cy={m.y} r={28 + f.waitMin * 4} fill={waitColor(f.waitMin)} opacity={.22} style={{ mixBlendMode: dark ? "screen" : "multiply" }}/> : null; })}

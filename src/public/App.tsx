@@ -13,7 +13,8 @@ import { shouldUseMock, useMockPublicPulse, usePublicPulse } from "./data";
 import { copy, detectLanguage, t } from "./i18n";
 import Wheel from "./Wheel";
 import type { PublicPulse } from "@/lib/usePublicPulse";
-import { getStoredProfile } from "@/lib/device";
+import { getDeviceId, getStoredProfile } from "@/lib/device";
+import { enablePush } from "@/lib/push";
 
 const levels: QueueLevel[] = ["S", "M", "L"];
 const levelColor = { S: "var(--color-ok)", M: "var(--color-warn)", L: "var(--color-crit)" };
@@ -52,6 +53,7 @@ function PhoneApp({pulse}:{pulse:PublicPulse}) {
 
   useEffect(() => { if (pulse.state?.me.lang && pulse.state.me.lang !== lang) setLang(pulse.state.me.lang); }, [pulse.state?.me.lang]);
   useEffect(() => { if (pulse.onboarded) setStep(3); }, [pulse.onboarded]);
+  useEffect(() => { if (pulse.onboarded) void enablePush(lang); }, [pulse.onboarded, lang]);
   useEffect(() => {
     if (previousOutbox.current > 0 && pulse.outboxCount === 0 && pulse.connected) { setToast(t(lang,"synced")); window.setTimeout(() => setToast(""), 2200); }
     previousOutbox.current = pulse.outboxCount;
@@ -60,13 +62,14 @@ function PhoneApp({pulse}:{pulse:PublicPulse}) {
   useEffect(() => { if (pulse.question && step === 3) {
     setOverlay(true); setAnswered(false); if (navigator.vibrate) navigator.vibrate([30, 40, 30]);
     if ("Notification" in window && Notification.permission === "granted" && "serviceWorker" in navigator) {
-      void navigator.serviceWorker.ready.then((registration) => registration.active?.postMessage({ type: "SHOW_PULSE_QUESTION", questionId: pulse.question?.id, facilityId: pulse.question?.facilityId, title: t(lang,"notificationTitle"), body: pulse.question?.text[lang], levels: { S: t(lang,"small"), M: t(lang,"medium"), L: t(lang,"large") } }));
+      void navigator.serviceWorker.ready.then((registration) => registration.active?.postMessage({ type: "SHOW_PULSE_QUESTION", questionId: pulse.question?.id, facilityId: pulse.question?.facilityId, title: t(lang,"notificationTitle"), body: pulse.question?.text[lang], levels: { S: t(lang,"small"), M: t(lang,"medium"), L: t(lang,"large") }, deviceId: getDeviceId() }));
     }
   } }, [pulse.question?.id, step, lang]);
   useEffect(() => {
     if (!("serviceWorker" in navigator)) return;
     navigator.serviceWorker.register("/sw.js").catch(() => undefined);
     const handler = (event: MessageEvent) => {
+      if (event.data?.type === "PULSE_ANSWERED") { setOverlay(true); setAnswered(true); setAnswerLevel(event.data.level); window.setTimeout(() => { setOverlay(false); setAnswered(false); pulse.dismissQuestion(); }, 1600); return; }
       if (event.data?.type === "PULSE_ANSWER" && ["S", "M", "L"].includes(event.data.level)) {
         setOverlay(true); setAnswered(true); setAnswerLevel(event.data.level);
         pulse.report(event.data.facilityId || "wc_berarie", event.data.level, event.data.questionId);
@@ -100,7 +103,8 @@ function PhoneApp({pulse}:{pulse:PublicPulse}) {
 
   const startApp = async () => {
     pulse.updateProfile({ lang, ticket, consentOps: true, consentMarketing: marketing, zoneId: "center" });
-    if ("Notification" in window && Notification.permission === "default") void Notification.requestPermission();
+    if ("Notification" in window && Notification.permission === "default") void Notification.requestPermission().then((p) => { if (p === "granted") void enablePush(lang); });
+    else void enablePush(lang);
     setStep(3);
   };
   const answer = (level: QueueLevel) => {

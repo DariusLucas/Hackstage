@@ -6,10 +6,18 @@ import { dirname, resolve } from "node:path";
 import { existsSync } from "node:fs";
 import { PulseHub } from "./hub";
 import { narrateReport, aiEnabled } from "./ai";
+import { vapidPublicKey, subscribe, unsubscribe } from "./push";
+import { z } from "zod";
 const app=express(),http=createServer(app),io=new Server(http,{path:"/socket.io",cors:{origin:true,credentials:true}}),hub=new PulseHub(io);
 app.use(express.json({limit:"100kb"}));
 app.get("/api/health",(_req,res)=>res.json({ok:true}));
 app.get("/api/config",(req,res)=>res.json({publicUrl:process.env.PUBLIC_URL||`${req.protocol}://${req.get("host")}`,aiEnabled}));
+const PushSub=z.object({deviceId:z.string().min(1).max(100),lang:z.enum(["ro","en","bg","hu"]).default("ro"),subscription:z.object({endpoint:z.string().url().max(1000),expirationTime:z.number().nullable().optional(),keys:z.object({p256dh:z.string().max(200),auth:z.string().max(100)})})});
+const PushAnswer=z.object({deviceId:z.string().min(1).max(100),facilityId:z.string().min(1).max(100),level:z.enum(["S","M","L"]),questionId:z.string().max(100).optional()});
+app.get("/api/push/key",(_req,res)=>res.json({publicKey:vapidPublicKey}));
+app.post("/api/push/subscribe",(req,res)=>{const p=PushSub.safeParse(req.body);if(!p.success){res.status(400).json({ok:false});return;}subscribe(p.data.deviceId,p.data.subscription as never,p.data.lang);hub.world.addProfile(p.data.deviceId,{lang:p.data.lang});res.json({ok:true});});
+app.post("/api/push/unsubscribe",(req,res)=>{const id=z.string().safeParse(req.body?.deviceId);if(id.success)unsubscribe(id.data);res.json({ok:true});});
+app.post("/api/push/answer",(req,res)=>{const p=PushAnswer.safeParse(req.body);if(!p.success){res.status(400).json({ok:false});return;}res.json({ok:hub.answerFromPush(p.data.deviceId,p.data.facilityId,p.data.level,p.data.questionId)});});
 app.get("/api/report",async(_req,res)=>{const report=hub.world.reportSummary();report.narrative=await narrateReport(report);res.json(report);});
 const root=resolve(dirname(fileURLToPath(import.meta.url)),"../dist");if(process.env.NODE_ENV==="production"&&existsSync(root)){app.use(express.static(root));app.get(/^(?!\/api|\/socket\.io).*/,(_req,res)=>res.sendFile(resolve(root,"index.html")));}
 const port=Number(process.env.PORT)||3000;http.listen(port,()=>console.log(`PULSE server listening on ${port}`));

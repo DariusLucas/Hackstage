@@ -46,6 +46,8 @@ export interface PlaceReading {
   trend: "up" | "down" | "flat";
   /** minute of the last entry at or before now */
   lastT: number;
+  /** source "reports": how many people reported (there is no headcount then) */
+  reports?: number;
   /** a later entry exists (e.g. a button forecast still playing out) */
   upcoming: boolean;
 }

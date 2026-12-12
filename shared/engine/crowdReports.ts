@@ -9,7 +9,7 @@
  * Every REPORTS_PER_SPIN confirmed reports unlock one spin of the reward wheel.
  */
 import type { QueueLevel, VenueId } from "../types";
-import { manualPlaces, statusForCrowd, statusForWaitMin, throughput, type PlaceReading } from "./manual";
+import { manualPlaces, statusForWaitMin, type PlaceReading } from "./manual";
 
 export type QueueKind = "queue_s" | "queue_m" | "queue_l";
 export type IssueKind = "closed" | "broken" | "packed" | "help";
@@ -174,23 +174,15 @@ export function withReports(places: Record<string, PlaceReading>, state: CrowdRe
   let out = places;
   for (const p of manualPlaces()) {
     if (places[p.id]) continue;
-    if (p.measure === "crowd") {
-      // a stage reported as packed (not dismissed, last CONFIRM_WINDOW min) shows as near capacity
-      const packed = state.reports.filter((r) => r.venueId === venueId && r.placeId === p.id && r.kind === "packed" && r.status !== "dismissed" && r.status !== "unconfirmed" && t - r.t <= (r.status === "confirmed" ? 2 * CONFIRM_WINDOW : CONFIRM_WINDOW) && r.t <= t);
-      if (!packed.length || !p.capacity) continue;
-      if (out === places) out = { ...places };
-      const people = Math.round(p.capacity * 0.95);
-      out[p.id] = { placeId: p.id, measure: "crowd", min: people, max: people, mid: people, status: statusForCrowd(people, p.capacity), source: "reports", trend: "flat", lastT: Math.max(...packed.map((r) => r.t)), upcoming: false };
-      continue;
-    }
+    if (p.measure !== "queue") continue; // reports never invent a crowd size
     const raw = reportedWait(state, p.id, t, venueId);
     if (raw === undefined) continue;
     const w = p.group === "access" ? Math.min(5, raw) : Math.min(20, raw);
     if (out === places) out = { ...places };
-    const rate = throughput(p, {});
-    const people = Math.round(w * rate);
+    const people = new Set(state.reports.filter((r) => r.venueId === venueId && r.placeId === p.id && isQueueKind(r.kind) && r.status !== "dismissed" && r.status !== "unconfirmed" && r.t <= t && t - r.t <= 2 * CONFIRM_WINDOW).map((r) => r.deviceId)).size;
     const lastT = Math.max(...state.reports.filter((r) => r.placeId === p.id && r.venueId === venueId && r.t <= t).map((r) => r.t));
-    out[p.id] = { placeId: p.id, measure: "queue", min: people, max: people, mid: people, wait: { lo: w, mid: w, hi: w }, status: statusForWaitMin(w), source: "reports", trend: "flat", lastT, upcoming: false };
+    // no headcount: only the wait implied by the reports, and how many people reported
+    out[p.id] = { placeId: p.id, measure: "queue", min: 0, max: 0, mid: 0, reports: Math.max(1, people), wait: { lo: w, mid: w, hi: w }, status: statusForWaitMin(w), source: "reports", trend: "flat", lastT, upcoming: false };
   }
   return out;
 }

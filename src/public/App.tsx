@@ -21,7 +21,7 @@ import type { PublicPulse } from "@/lib/usePublicPulse";
 import { getDeviceId, getStoredProfile } from "@/lib/device";
 import { enablePush } from "@/lib/push";
 import type { PlaceReading } from "@shared/engine/manual";
-import { rangeText, waitText } from "@/ui/map/crowd";
+import { peopleText, rangeText, waitText } from "@/ui/map/crowd";
 import { ReportButton, ReportSheet } from "@/ui/report/ReportSheet";
 import { manualPlaces } from "@shared/engine/manual";
 import { REPORTS_PER_SPIN } from "@shared/engine/crowdReports";
@@ -453,7 +453,7 @@ function ManualQueues({lang,places,order,onPick}:{lang:Lang;places:Record<string
     {!withData.length && <div className="rounded-xl border border-dashed border-line-strong p-4 text-sm text-muted">{MANUAL_T.more[lang]}</div>}
     {withData.map((id) => { const f = FACILITIES.find((x) => x.id === id)!; const r = places[id]!; return <button key={id} data-testid="manual-queue" onClick={() => onPick(id)} className="panel flex w-full items-center gap-3 rounded-xl border border-line p-3 text-left">
       <i className="h-10 w-1.5 shrink-0 rounded-full" style={{background:color(r.status)}}/>
-      <span className="min-w-0 flex-1"><span className="block truncate text-[14.5px] font-semibold">{f.name[lang]}</span><span className="block truncate text-[12px] text-muted">{rangeText(r.min, r.max, lang)} {MANUAL_T.inLine[lang]}</span></span>
+      <span className="min-w-0 flex-1"><span className="block truncate text-[14.5px] font-semibold">{f.name[lang]}</span><span className="block truncate text-[12px] text-muted">{peopleText(r, lang, MANUAL_T.inLine[lang])}</span></span>
       <span className="shrink-0 font-mono text-[14px] font-bold" style={{color:color(r.status)}}>{waitText(r.wait!)}</span>
     </button>; })}
     {without.length > 0 && <MoreQueues lang={lang} count={order.length}>{without.map((id) => { const f = FACILITIES.find((x) => x.id === id)!; return <button key={id} onClick={() => onPick(id)} className="flex w-full items-center gap-3 rounded-lg bg-surface-2/70 p-3 text-left text-xs hover:bg-surface-3"><i className="h-2 w-2 rounded-full bg-line-strong"/><span className="min-w-0 flex-1 truncate">{f.name[lang]}</span><span className="text-muted">{MANUAL_T.noData[lang]}</span></button>; })}</MoreQueues>}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addReport, aggregate, agrees, reviewGroup, canReport, createCrowdReports, evaluate, myReports, review, withReports, type PlaceEstimate } from "../crowdReports";
-import { FACILITIES, VENUE_ID } from "../../venue";
+import { FACILITIES, STAGES, VENUE_ID } from "../../venue";
 
 const place = FACILITIES.find((f) => f.kind === "toilet")!.id;
 const other = FACILITIES.find((f) => f.kind === "bar")!.id;
@@ -88,6 +88,11 @@ describe("crowd reports", () => {
     const out = withReports({}, s, 102, VENUE_ID);
     expect(out[place]?.source).toBe("reports");
     expect(out[place]?.wait?.mid).toBe(18);
+    expect(out[place]?.mid).toBe(0); // never a made-up headcount
+    expect(out[place]?.reports).toBe(1);
+    const stage = "stage:" + STAGES[0]!.id;
+    add(s, "z", stage, "packed", 101);
+    expect(withReports({}, s, 102, VENUE_ID)[stage]).toBeUndefined(); // a "packed" report never becomes a crowd size
     expect(withReports({}, s, 140, VENUE_ID)[place]).toBeUndefined();
   });
 });

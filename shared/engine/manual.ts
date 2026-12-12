@@ -266,6 +266,11 @@ const QUEUE_SHAPE: Record<EventKind, [number, number][]> = {
   headliner_start: [[0, 0], [3, 0.7], [5, 1], [15, 0.4], [25, 0]],
 };
 
+/** Headliner buttons: how full the stage gets (share of its capacity, min-max). Big = packed to the back. */
+export const HEADLINER_FILL: Record<EventSize, [number, number]> = { small: [0.25, 0.4], medium: [0.5, 0.7], big: [0.85, 1] };
+/** how long a headliner plays before its crowd spreads out (minutes) */
+export const HEADLINER_SET_MIN = 60;
+
 export interface EventInput { kind: EventKind; size: EventSize; anchorId: string; t: number }
 
 const dist = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -281,26 +286,34 @@ export function eventEntries(input: EventInput, state: ManualState, ids: () => s
   const out: ManualEntry[] = [];
   const add = (placeId: string, t: number, min: number, max: number, label: string) => out.push({ id: ids(), venueId, placeId, min: Math.max(0, Math.round(min)), max: Math.max(0, Math.round(max)), t: Math.round(t * 10) / 10, source: "button", groupId, groupLabel: label });
   const label = `${input.kind}|${input.size}|${input.anchorId}`;
-  const wave = (place: ManualPlace, peakMin: number, peakMax: number) => {
+  const wave = (place: ManualPlace, peakMin: number, peakMax: number, t0 = input.t, shape = QUEUE_SHAPE[input.kind]) => {
     const base = now[place.id], b0 = base?.min ?? 0, b1 = base?.max ?? 0;
     const cap = place.cap;
-    for (const [dt, k] of QUEUE_SHAPE[input.kind]) add(place.id, input.t + dt, Math.min(cap, b0 + peakMin * k), Math.min(cap, b1 + peakMax * k), label);
+    for (const [dt, k] of shape) add(place.id, t0 + dt, Math.min(cap, b0 + peakMin * k), Math.min(cap, b1 + peakMax * k), label);
+  };
+  /** the crowd leaves the stage: it thins to a third in 15 min and lines build at the nearest toilets, bars, food, Lidl, top-up */
+  const setEnds = (t: number, c0: number, c1: number) => {
+    add(anchor.id, t, c0, c1, label);
+    add(anchor.id, t + 15, c0 / 3, c1 / 3, label);
+    for (const s of SET_ENDED_SHARE) {
+      const places = near(anchor, s.group, s.nearest);
+      for (const p of places) wave(p, (pMin * s.share) / places.length, (pMax * s.share) / places.length, t, QUEUE_SHAPE.set_ended);
+    }
   };
 
   if (input.kind === "set_ended" && anchor.group === "stage") {
     const cur = now[anchor.id];
-    const c0 = Math.min(anchor.cap, cur?.min ?? pMin * 1.3), c1 = Math.min(anchor.cap, cur?.max ?? pMax * 1.3);
-    add(anchor.id, input.t, c0, c1, label);
-    add(anchor.id, input.t + 15, c0 / 3, c1 / 3, label);
-    for (const s of SET_ENDED_SHARE) {
-      const places = near(anchor, s.group, s.nearest);
-      for (const p of places) wave(p, (pMin * s.share) / places.length, (pMax * s.share) / places.length);
-    }
+    setEnds(input.t, Math.min(anchor.cap, cur?.min ?? pMin * 1.3), Math.min(anchor.cap, cur?.max ?? pMax * 1.3));
   } else if (input.kind === "headliner_start" && anchor.group === "stage") {
     const cur = now[anchor.id];
-    add(anchor.id, input.t, Math.min(anchor.cap, cur?.min ?? pMin * 0.3), Math.min(anchor.cap, cur?.max ?? pMax * 0.3), label);
-    add(anchor.id, input.t + 20, Math.min(anchor.cap, Math.max(cur?.min ?? 0, pMin)), Math.min(anchor.cap, Math.max(cur?.max ?? 0, pMax)), label);
+    const cap = anchor.capacity ?? anchor.cap, [f0, f1] = HEADLINER_FILL[input.size];
+    const full0 = Math.min(anchor.cap, Math.max(cur?.min ?? 0, cap * f0)), full1 = Math.min(anchor.cap, Math.max(cur?.max ?? 0, cap * f1));
+    // the crowd that is already there (or ~a third of the full crowd) at the press, packed 20 min later
+    add(anchor.id, input.t, Math.min(full0, cur?.min ?? full0 * 0.35), Math.min(full1, cur?.max ?? full1 * 0.35), label);
+    add(anchor.id, input.t + 20, full0, full1, label);
     for (const p of near(anchor, "access", 2)) if (dist(p, anchor) < 400) wave(p, pMin * 0.002, pMax * 0.002);
+    // the set plays out and ends by itself: the full crowd spreads to toilets, bars and food (Mihai: ~1 h after it starts)
+    setEnds(input.t + HEADLINER_SET_MIN, full0, full1);
   } else if (input.kind === "gates_open" && (anchor.group === "gate" || anchor.group === "access")) {
     wave(anchor, pMin * 0.25, pMax * 0.25);
     // the Golden Circle / VIP accesses fill a little too (short lines, Mihai: at most ~5 min)

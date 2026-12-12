@@ -2,7 +2,7 @@ import type { EntryError, EventKind, EventSize, PlaceGroup } from "@shared/engin
 import { useOpsLang, type OpsLang } from "../i18n";
 
 const ro = {
-  nav: { simulate: "Simulare", partners: "Parteneri", live: "Live" },
+  nav: { simulate: "Simulare", partners: "Raport", live: "Live" },
   modeOn: "Date manuale", modeOff: "Simulare automată",
   modeHint: "Pornit: apare doar ce introduci tu. Oprit: revine simularea automată (boți, cozi generate).",
   noData: "Fără date", noDataYet: "Nicio dată de la tine încă",
@@ -36,6 +36,7 @@ const ro = {
   kinds: { set_ended: "Set terminat", gates_open: "Porțile s-au deschis", headliner_start: "Începe headlinerul" } as Record<EventKind, string>,
   sizes: { small: "Mic", medium: "Mediu", big: "Mare" } as Record<EventSize, string>,
   sizePeople: (a: string, b: string) => `${a}-${b} oameni`,
+  kindHint: { set_ended: "Lumea pleacă de la scenă: în ~10 min apar cozi la toaletele, barurile și mâncarea din apropiere, apoi scad.", gates_open: "Coadă la intrare, cu vârf după ~15 min. Golden Circle și VIP se umplu puțin (max ~5 min).", headliner_start: "Scena se umple în 20 min (Mic ~1/3, Mediu ~60%, Mare = plină până în spate). Setul ține 60 min, apoi se termină singur și lumea se împrăștie la toalete, baruri și mâncare." } as Record<EventKind, string>,
   where: "Unde", pressed: (n: number) => `${n} intrări adăugate`,
   // list
   listTitle: "Datele tale", listEmpty: "Nimic încă. Adaugă un număr sau apasă un buton.",
@@ -43,6 +44,13 @@ const ro = {
   groupLabel: (kind: string, size: string, where: string) => `${kind} · ${size} · ${where}`,
   exportJson: "Salvează scenariul", importJson: "Încarcă scenariu", imported: (n: number) => `${n} intrări încărcate`,
   groups: { stage: "Scene", gate: "Intrări", access: "Golden Circle și VIP", toilet: "Toalete", food: "Mâncare", shop: "Magazin", bar: "Baruri", topup: "Top-up" } as Record<PlaceGroup, string>,
+  statsTitle: "Raport · statistici festival", statsLead: "Tot site-ul festivalului, din datele introduse: câți oameni sunt unde, unde se formează cozi și cât durează, oră cu oră. Datele sunt agregate, deci pot fi arătate și partenerilor.",
+  kpiOnSite: "Vârf oameni (scene + cozi)", kpiInLine: "Vârf oameni la coadă", kpiLongest: "Cea mai lungă așteptare", kpiRed: "Minute-loc peste 15 min", kpiHours: "Ore-om la coadă",
+  at: (c: string) => `la ${c}`,
+  chartTitle: "Seara, minut cu minut", chartHint: "Oameni la scene și oameni la coadă (axa stângă), cea mai lungă așteptare (linie punctată, axa dreaptă).",
+  legendStages: "La scene", legendLine: "La coadă", legendWait: "Cea mai lungă așteptare (min)",
+  gridTitle: "Așteptare pe loc, la fiecare 15 min", gridHint: "Media așteptării în fiecare interval de 15 min. Gol = fără date.",
+  partnersSection: "Pentru parteneri și branduri", colPeakAt: "Ora vârfului",
   // partners
   partnersTitle: "Date pentru parteneri", partnersLead: "Unde stă lumea și unde se formează cozi, din datele serii. Partenerii (ex. un brand care deschide un stand în NIBIRU) văd doar totaluri pe zone și locuri, niciodată persoane.",
   partnersEmpty: "Fără date încă. Datele de aici se adună din ce introduci în Simulare.",
@@ -56,7 +64,7 @@ const ro = {
 };
 type Dict = typeof ro;
 const en: Dict = {
-  nav: { simulate: "Simulate", partners: "Partners", live: "Live" },
+  nav: { simulate: "Simulate", partners: "Report", live: "Live" },
   modeOn: "Manual data", modeOff: "Automatic simulation",
   modeHint: "On: only what you enter shows. Off: the automatic simulation comes back (bots, generated queues).",
   noData: "No data", noDataYet: "No data from you yet",
@@ -88,12 +96,20 @@ const en: Dict = {
   kinds: { set_ended: "Set ended", gates_open: "Gates opened", headliner_start: "Headliner starting" },
   sizes: { small: "Small", medium: "Medium", big: "Big" },
   sizePeople: (a: string, b: string) => `${a}-${b} people`,
+  kindHint: { set_ended: "People leave the stage: in ~10 min lines build at the nearest toilets, bars and food, then drain.", gates_open: "A line at the entrance, peaking after ~15 min. Golden Circle and VIP fill a little (max ~5 min).", headliner_start: "The stage fills over 20 min (Small ~1/3, Medium ~60%, Big = packed to the back). The set lasts 60 min, then ends by itself and people spread to toilets, bars and food." },
   where: "Where", pressed: (n: number) => `${n} entries added`,
   listTitle: "Your data", listEmpty: "Nothing yet. Add a number or press a button.",
   remove: "Remove", removeGroup: "Remove the whole button", resetAll: "Reset all", resetConfirm: "Sure? This deletes all data for this festival.", yesReset: "Yes, delete all", cancel: "Cancel",
   groupLabel: (kind: string, size: string, where: string) => `${kind} · ${size} · ${where}`,
   exportJson: "Save scenario", importJson: "Load scenario", imported: (n: number) => `${n} entries loaded`,
   groups: { stage: "Stages", gate: "Entrances", access: "Golden Circle and VIP", toilet: "Toilets", food: "Food", shop: "Shop", bar: "Bars", topup: "Top-up" },
+  statsTitle: "Report · festival statistics", statsLead: "The whole festival site, from the data entered: how many people are where, where queues form and how long they last, hour by hour. It is aggregated, so it can be shown to partners too.",
+  kpiOnSite: "Peak people (stages + lines)", kpiInLine: "Peak people in line", kpiLongest: "Longest wait", kpiRed: "Place-minutes over 15 min", kpiHours: "Person-hours in line",
+  at: (c: string) => `at ${c}`,
+  chartTitle: "The evening, minute by minute", chartHint: "People at the stages and people in line (left axis), longest wait (dotted line, right axis).",
+  legendStages: "At stages", legendLine: "In line", legendWait: "Longest wait (min)",
+  gridTitle: "Wait per place, every 15 min", gridHint: "Average wait in each 15-minute slot. Empty = no data.",
+  partnersSection: "For partners and brands", colPeakAt: "Peak time",
   partnersTitle: "Data for partners", partnersLead: "Where people spend time and where queues form, from tonight's data. Partners (e.g. a brand opening a stand at NIBIRU) only see totals per area and place, never people.",
   partnersEmpty: "No data yet. Everything here adds up from what you enter in Simulate.",
   window: (a: string, b: string) => `Evening analysed: ${a}-${b}`,

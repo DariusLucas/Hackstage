@@ -99,8 +99,10 @@ export function moveSpot(spot: SharedSpot, rng: () => number, step = 4) {
 }
 
 /** Where the audience stands relative to the stage marker, and how far it spreads (map units). */
-const STAGE_CROWD: Record<string, { dx: number; dy: number; sx: number; sy: number }> = {
-  main: { dx: 0, dy: -110, sx: 150, sy: 95 },
+type Spread = { dx: number; dy: number; sx: number; sy: number };
+const STAGE_CROWD: Record<string, Spread & { back?: Spread }> = {
+  // back of the main field reaches the Lidl partner area (map D, ~1119,501)
+  main: { dx: 0, dy: -110, sx: 150, sy: 95, back: { dx: 50, dy: -240, sx: 150, sy: 85 } },
   second: { dx: 0, dy: 60, sx: 80, sy: 55 },
   third: { dx: 0, dy: -55, sx: 70, sy: 40 },
   fool: { dx: 0, dy: 14, sx: 12, sy: 9 },
@@ -114,9 +116,15 @@ export function computeDensity(input: { t: number; seed: number; lineup: LineupS
   for (const s of STAGES) {
     const shape = STAGE_CROWD[s.id] ?? { dx: 0, dy: 20, sx: 26, sy: 20 };
     const m = (manual ? manual[s.id] ?? 0 : stagePeople(input.lineup, s.id, input.t)) * OPT_IN_RATE;
-    // packed front rows close to the stage, a looser crowd behind
-    splat(grid, s.x + shape.dx, s.y + shape.dy * 0.55, m * 0.35, shape.sx * 0.5, shape.sy * 0.45);
-    splat(grid, s.x + shape.dx, s.y + shape.dy, m * 0.65, shape.sx, shape.sy);
+    // packed front rows close to the stage, a looser crowd behind; the fuller the stage, the further back it reaches
+    // (a headliner on the main stage fills the field up to the Lidl area behind it)
+    const fill = Math.min(1, m / OPT_IN_RATE / Math.max(1, s.capacity));
+    const reach = Math.max(0, Math.min(1, (fill - 0.3) / 0.5));
+    const back = shape.back ?? { dx: shape.dx, dy: shape.dy * 1.9, sx: shape.sx, sy: shape.sy * 0.8 };
+    const grow = 0.85 + 0.35 * fill;
+    splat(grid, s.x + shape.dx, s.y + shape.dy * 0.55, m * (0.35 - 0.1 * reach), shape.sx * 0.5, shape.sy * 0.45);
+    splat(grid, s.x + shape.dx, s.y + shape.dy, m * (0.65 - 0.25 * reach), shape.sx * grow, shape.sy * grow);
+    if (reach > 0) splat(grid, s.x + back.dx, s.y + back.dy, m * 0.35 * reach, back.sx, back.sy);
   }
   for (const st of input.facilities) { const f = FACILITIES.find((x) => x.id === st.id); if (f && st.queue > 0) splat(grid, f.x, f.y + 6, st.queue * OPT_IN_RATE * 1.6, 7, 9); }
   if (!manual) { const roaming = roamingLayer(); for (let i = 0; i < grid.length; i++) grid[i]! += roaming[i]!; }
@@ -156,7 +164,7 @@ export function computeDensity(input: { t: number; seed: number; lineup: LineupS
 
   // named places: only cells that passed the k rule count, so a place never reveals a hidden cell
   const places = [
-    ...STAGES.map((s) => { const sh = STAGE_CROWD[s.id]; return { id: s.id, kind: "stage" as const, name: s.name, x: s.x + (sh?.dx ?? 0), y: s.y + (sh?.dy ?? 20), mx: s.x, my: s.y, r: s.id === "main" ? HOTSPOT_RADIUS.stage : HOTSPOT_RADIUS.stage * 0.6 }; }),
+    ...STAGES.map((s) => { const sh = STAGE_CROWD[s.id]; return { id: s.id, kind: "stage" as const, name: s.name, x: s.x + (sh?.dx ?? 0), y: s.y + (sh?.dy ?? 20), mx: s.x, my: s.y, r: s.id === "main" ? HOTSPOT_RADIUS.stage * 1.6 : HOTSPOT_RADIUS.stage * 0.6 }; }),
     ...FACILITIES.map((f) => ({ id: f.id, kind: f.kind, name: f.short, x: f.x, y: f.y, mx: f.x, my: f.y, r: f.kind === "gate" ? HOTSPOT_RADIUS.gate : HOTSPOT_RADIUS.other })),
   ];
   const hotspots: DensityHotspot[] = [];
@@ -164,7 +172,8 @@ export function computeDensity(input: { t: number; seed: number; lineup: LineupS
     let n = 0, peak = 0;
     for (const c of cells) { if (Math.hypot(c.x + DENSITY_CELL / 2 - p.x, c.y + DENSITY_CELL / 2 - p.y) > p.r) continue; n += c.n; peak = Math.max(peak, c.ppm); }
     if (n < DENSITY_K) continue;
-    const estimated = Math.round(n / OPT_IN_RATE / 10) * 10;
+    // manual mode: a stage shows the organizer's own number, not a count of heat-map cells
+    const estimated = manual && p.kind === "stage" && manual[p.id] !== undefined ? Math.round(manual[p.id]! / 10) * 10 : Math.round(n / OPT_IN_RATE / 10) * 10;
     const before = input.prev?.hotspots?.find((h) => h.id === p.id);
     const trend = !before ? "flat" : estimated > before.estimated * 1.04 ? "up" : estimated < before.estimated * 0.96 ? "down" : before.trend;
     hotspots.push({ id: p.id, kind: p.kind, name: p.name, x: p.mx, y: p.my, estimated, peakPpm: peak, level: levelOf(peak, PPM_LEVELS), trend });

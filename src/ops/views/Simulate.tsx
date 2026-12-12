@@ -117,6 +117,7 @@ function EventCard({ pulse, places }: { pulse: ReturnType<typeof useOpsPulse>; p
       <div className="mt-3 flex flex-wrap gap-1.5" role="radiogroup">
         {(["set_ended", "gates_open", "headliner_start"] as EventKind[]).map((k) => <button key={k} role="radio" aria-checked={kind === k} onClick={() => { setKind(k); setAnchorId(""); }} className={cx("rounded-lg border px-3 py-1.5 text-[13px] font-semibold", kind === k ? "border-neon bg-neon/10 text-neon" : "border-line-strong text-ink-2 hover:text-ink")}>{m.kinds[k]}</button>)}
       </div>
+      <p className="mt-2 rounded-lg bg-surface-3 px-3 py-2 text-[12.5px] leading-snug text-ink-2">{m.kindHint[kind]}</p>
       <label className="mt-3 block text-[12px] text-muted">{m.where}
         <select data-testid="event-anchor" value={anchor?.id ?? ""} onChange={(e) => setAnchorId(e.target.value)} className="mt-1 block h-10 w-full rounded-lg border border-line-strong bg-surface px-2 text-[14px] text-ink">
           {anchors.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}

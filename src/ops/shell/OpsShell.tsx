@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Link, NavLink, Route, Routes, useLocation } from "react-router-dom";
-import { Activity, AlertTriangle, BadgeCheck, CloudRain, Disc3, Handshake, Menu, Play, Radio, SlidersHorizontal, WifiOff } from "lucide-react";
+import { Activity, AlertTriangle, BadgeCheck, CloudRain, Disc3, Menu, Play, Radio, SlidersHorizontal, WifiOff } from "lucide-react";
 import { formatClock } from "@shared/time";
 import { LINEUP, VENUES, VENUE_IDS } from "@shared/venue";
 import type { VenueId } from "@shared/types";
@@ -35,7 +35,7 @@ import { AssistantButton, AssistantOverlays, ModeBadge, useAssistantHotkey } fro
 const manualNav = (m: ManualDict["nav"]) => [
   ["/ops", m.live, Radio, m.live],
   ["/ops/simulare", m.simulate, SlidersHorizontal, m.simulate],
-  ["/ops/parteneri", m.partners, Handshake, m.partners],
+  ["/ops/raport", m.partners, BadgeCheck, m.partners],
 ] as const;
 const navFor = (t: OpsDict["nav"], m: ManualDict["nav"]) => [
   ["/ops", t.live, Radio, t.live],
@@ -211,7 +211,7 @@ function OpsShellContent({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
                   <Route path="planb" element={<PlanB pulse={pulse} />} />
                   <Route path="ab" element={<Ab pulse={pulse} />} />
                   <Route path="roata" element={<Wheel pulse={pulse} />} />
-                  <Route path="raport" element={<Report pulse={pulse} />} />
+                  <Route path="raport" element={manualOn ? <Partners pulse={pulse} /> : <Report pulse={pulse} />} />
                   <Route path="demo" element={<DemoPanel pulse={pulse} />} />
                   <Route path="*" element={manualOn ? <ManualLive pulse={pulse} /> : <Live pulse={pulse} />} />
                 </Routes>

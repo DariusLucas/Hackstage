@@ -75,6 +75,26 @@ describe("manual data mode", () => {
     for (const x of added) expect(validateEntry(x, { now: 200, count: 0 })).toBeNull();
   });
 
+  it("a headliner fills the stage, plays ~1 h, then its crowd spreads to toilets, bars and food by itself", () => {
+    const state = createManualState();
+    state.entries.push(...eventEntries({ kind: "headliner_start", size: "big", anchorId: "stage:main", t: 200 }, state, ids));
+    const during = readAll(state, 240), after = readAll(state, 270), late = readAll(state, 300);
+    expect(during["stage:main"]!.mid).toBeGreaterThanOrEqual(30000);
+    expect(Object.values(during).some((r) => r.placeId.startsWith("wc_"))).toBe(false);
+    expect(readAll(state, 280)["stage:main"]!.mid).toBeLessThan(during["stage:main"]!.mid / 2);
+    expect(Object.values(after).filter((r) => r.placeId.startsWith("wc_")).some((r) => r.status === "critical")).toBe(true);
+    expect(Object.values(late).filter((r) => r.measure === "queue").every((r) => r.mid === 0)).toBe(true);
+  });
+
+  it("a full main stage spreads the heat map to the back of the field", () => {
+    const manual = createManualState();
+    const w = createWorld({ manual });
+    manual.entries.push(e("stage:main", 0, 55000, 60000));
+    w.tick(0.25);
+    const backCells = w.density!.cells.filter((c) => c.y < 560 && c.x > 900 && c.x < 1250);
+    expect(backCells.length).toBeGreaterThan(5);
+  });
+
   it("every button works for every anchor in both festivals, without invalid entries", () => {
     for (const venue of ["beach_please", "nibiru"] as const) {
       setVenue(venue);

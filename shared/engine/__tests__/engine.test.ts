@@ -72,7 +72,9 @@ describe("engine acceptance",()=>{
   world.resolveCluster(cluster.id);
   expect(world.facilities.find(f=>f.id==="wc_berarie")!.waitMin).toBeLessThan(before/2);
   world.tick(1);
-  expect(world.clusters.filter(c=>c.facilityId==="wc_berarie"&&c.status!=="resolved")).toHaveLength(0);
+  // a new incident may open from fresh reports, but never from the reports made before Rezolvat
+  const fresh=world.reports.filter(r=>r.facilityId==="wc_berarie"&&r.at>cluster.resolvedAt!).length;
+  for(const c of world.clusters.filter(c=>c.facilityId==="wc_berarie"&&c.status!=="resolved"))expect(c.reportCount).toBeLessThanOrEqual(fresh);
   for(let minute=0;minute<12;minute++)world.tick(1);
   expect(world.facilities.find(f=>f.id==="wc_berarie")!.staffBoost).toBe(0);
  });

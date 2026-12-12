@@ -101,7 +101,6 @@ export function Partners({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
         <div className="flex flex-wrap items-start gap-3">
           <div className="min-w-0 flex-1">
             <h1 className="text-[20px] font-bold">{m.statsTitle}</h1>
-            <p className="mt-1 max-w-3xl text-[13px] leading-snug text-ink-2">{m.statsLead}</p>
             <p className="mt-1 font-mono text-[11.5px] text-muted">{m.window(toClock(data.t0), toClock(data.t1))}</p>
           </div>
           <button data-testid="partners-csv" onClick={csv} className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-neon px-3 text-[13px] font-extrabold text-on-neon"><Download size={14} />{m.csv}</button>
@@ -119,13 +118,11 @@ export function Partners({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
 
       <Card>
         <Eyebrow>{m.chartTitle}</Eyebrow>
-        <p className="mt-1 text-[12px] text-muted">{m.chartHint}</p>
         <EveningChart series={data.series} n={n} m={m} />
       </Card>
 
       <Card>
         <Eyebrow>{m.gridTitle}</Eyebrow>
-        <p className="mt-1 text-[12px] text-muted">{m.gridHint}</p>
         <div className="mt-3 overflow-x-auto">
           <table data-testid="wait-grid" className="border-separate border-spacing-0.5 text-[11px]">
             <thead><tr><th />{Array.from({ length: data.buckets }, (_, b) => <th key={b} className="px-0.5 pb-1 text-left font-mono font-normal text-muted">{b % 2 === 0 ? toClock(data.t0 + b * BUCKET) : ""}</th>)}</tr></thead>
@@ -137,7 +134,6 @@ export function Partners({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
       <div className="grid gap-3 lg:grid-cols-2">
         <Card>
           <Eyebrow>{m.zoneTitle}</Eyebrow>
-          <p className="mt-1 text-[12px] text-muted">{m.zoneHint}</p>
           <ul className="mt-3 space-y-2">
             {zones.map((z) => (
               <li key={z.id}>
@@ -157,7 +153,6 @@ export function Partners({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
         <Card>
           <Eyebrow>{m.partnersSection}</Eyebrow>
           <div className="mt-1 text-[15px] font-bold">{m.spotTitle}</div>
-          <p className="mt-1 text-[12px] text-muted">{m.spotHint}</p>
           {!spots.length ? <p className="mt-3 text-[13px] text-muted">{m.partnersEmpty}</p> : (
             <ol className="mt-3 space-y-2">
               {spots.map((z, i) => (
@@ -174,7 +169,6 @@ export function Partners({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
 
       <Card>
         <Eyebrow>{m.queueTitle}</Eyebrow>
-        <p className="mt-1 text-[12px] text-muted">{m.queueHint}</p>
         <div className="mt-3 overflow-x-auto">
           <table data-testid="partners-queues" className="w-full text-[13px]">
             <thead><tr className="text-left font-mono text-[11px] text-muted"><th className="pb-1.5 font-normal">{m.colPlace}</th><th className="pb-1.5 font-normal">{m.colZone}</th><th className="pb-1.5 text-right font-normal">{m.colBusy}</th><th className="pb-1.5 text-right font-normal">{m.colWaitHours}</th><th className="pb-1.5 text-right font-normal">{m.colPeakWait}</th><th className="pb-1.5 text-right font-normal">{m.colPeakAt}</th></tr></thead>

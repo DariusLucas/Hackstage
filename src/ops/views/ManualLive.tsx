@@ -57,7 +57,6 @@ export function ManualLive({ pulse }: { pulse: ReturnType<typeof useOpsPulse> })
             <div className="pointer-events-none absolute inset-0 grid place-items-center p-4">
               <div className="pointer-events-auto max-w-md rounded-2xl border border-line-strong bg-bg/90 p-5 text-center shadow-2xl backdrop-blur-md">
                 <div className="text-[17px] font-bold">{m.emptyTitle}</div>
-                <p className="mt-1.5 text-[13px] leading-snug text-muted">{m.emptyBody}</p>
                 <Link to="/ops/simulare" className="mt-3 inline-flex h-10 items-center gap-2 rounded-lg bg-neon px-4 text-[14px] font-extrabold text-on-neon">{m.goSimulate}<ArrowRight size={15} /></Link>
               </div>
             </div>
@@ -70,7 +69,6 @@ export function ManualLive({ pulse }: { pulse: ReturnType<typeof useOpsPulse> })
         {pickedPlace && <PlaceDetail pulse={pulse} place={pickedPlace} onClose={() => setPicked("")} />}
         <Card className="p-3">
           <div className="flex items-baseline justify-between gap-2"><Eyebrow>{m.busiest}</Eyebrow><span className="font-mono text-[11px] text-muted">{attention.length}/{queues.length}</span></div>
-          <p className="mt-1 text-[11.5px] leading-snug text-muted">{m.busiestHint}</p>
           {!queues.length && <p className="mt-3 text-[13px] text-muted">{m.noDataYet}</p>}
           {queues.length > 0 && !attention.length && <p className="mt-3 text-[13px] text-neon">{m.calm}</p>}
           <ul data-testid="busiest" className="mt-2 space-y-1.5">
@@ -79,7 +77,6 @@ export function ManualLive({ pulse }: { pulse: ReturnType<typeof useOpsPulse> })
         </Card>
         {crowds.length > 0 && <Card className="p-3">
           <Eyebrow>{m.heatTitle}</Eyebrow>
-          <p className="mt-1 text-[11.5px] leading-snug text-muted">{m.heatHint}</p>
           <ul className="mt-2 space-y-1.5">{crowds.map(({ p, r }) => <PlaceRow key={p.id} p={p} r={r} on={picked === p.id} onPick={() => setPicked((x) => x === p.id ? "" : p.id)} />)}</ul>
         </Card>}
       </aside>

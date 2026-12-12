@@ -3,11 +3,11 @@
  * Pure SVG: no tiles, no network. Pan (drag), zoom (wheel, pinch, buttons), a slight 3D tilt, category filters,
  * search, tap-for-info on every point from the official legend, and the live queue layer on top.
  */
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { Beer, Coffee, CreditCard, Crown, DoorOpen, Dumbbell, FerrisWheel, Handshake, Info, Lock, Minus, Music, Plus, Recycle, Rotate3d, Search, Shield, Shirt, ShoppingBasket, Toilet, TrainFront, Cross, Utensils, X, Maximize2 } from "lucide-react";
-import type { ActiveRedirect, FacilityState, IncidentCluster, Lang, L10n, Poi, PoiCategory, VenueId } from "@shared/types";
+import type { ActiveRedirect, FacilityState, IncidentCluster, Lang, L10n, LocationDensity, Poi, PoiCategory, VenueId } from "@shared/types";
 import { FACILITIES, LINEUP, MAP_H, MAP_W, POIS, SITE_VIEW, STAGES, VENUES } from "@shared/venue";
-import { CrowdMeter, areaCrowd, facilityCrowd, stageCrowd } from "./crowd";
+import { DENSITY_COLORS, CrowdMeter, areaCrowd, facilityCrowd, stageCrowd } from "./crowd";
 import { useVenue } from "@/lib/useVenue";
 import { BaseMap, PALETTES } from "./basemap";
 
@@ -108,9 +108,12 @@ export interface FestivalMapProps {
   redirects?: ActiveRedirect[];
   /** Ops: places the assistant named; each gets a ring so several can be shown at once. */
   highlight?: string[];
+  /** Ops: aggregated opt-in locations, drawn as a blurred heat layer under the markers. Counts per cell only. */
+  density?: LocationDensity;
 }
 
-export function FestivalMap({ facilities, selected, onPick, lang = "ro", variant = "ops", clusters = [], festivalMinute, socialProof, onInfoClose, heat = true, compact = false, className, insets = {}, showBadge = true, redirects = [], highlight = [] }: FestivalMapProps) {
+export function FestivalMap({ facilities, selected, onPick, lang = "ro", variant = "ops", clusters = [], festivalMinute, socialProof, onInfoClose, heat = true, compact = false, className, insets = {}, showBadge = true, redirects = [], highlight = [], density }: FestivalMapProps) {
+  const blurId = `density-blur-${useId().replace(/:/g, "")}`;
   const venue = useVenue();
   const palette = PALETTES[venue];
   const host = useRef<HTMLDivElement>(null);
@@ -225,6 +228,13 @@ export function FestivalMap({ facilities, selected, onPick, lang = "ro", variant
       <div className="absolute inset-0" style={{ transform: tilt ? `rotateX(${TILT.deg}deg) scale(${TILT.scale}) translateY(${TILT.shiftY * 100}%)` : "none", transformOrigin: `${TILT.originX * 100}% ${TILT.originY * 100}%` }}>
         <svg viewBox={`${view.x - view.w * BLEED.x} ${view.y - view.h * BLEED.top} ${view.w * (1 + 2 * BLEED.x)} ${view.h * (1 + BLEED.top + BLEED.bottom)}`} preserveAspectRatio="xMidYMid meet" className="absolute block" style={{ left: `${-BLEED.x * 100}%`, right: `${-BLEED.x * 100}%`, top: `${-BLEED.top * 100}%`, bottom: `${-BLEED.bottom * 100}%`, width: `${(1 + 2 * BLEED.x) * 100}%`, height: `${(1 + BLEED.top + BLEED.bottom) * 100}%`, overflow: "hidden", textRendering: "geometricPrecision" }} role="img" aria-label={`${layout.name} · map`}>
           <BaseMap venue={venue}/>
+          {/* opt-in location density (ops): blurred cells, never individual points */}
+          {density && density.cells.length > 0 && <g pointerEvents="none" data-testid="density-layer">
+            <defs><filter id={blurId} x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation={density.cellSize * .42}/></filter></defs>
+            <g filter={`url(#${blurId})`} opacity={.8}>
+              {density.cells.map((c) => <rect key={`${c.x},${c.y}`} x={c.x - .5} y={c.y - .5} width={density.cellSize + 1} height={density.cellSize + 1} fill={DENSITY_COLORS[c.level]} opacity={.5 + c.level * .12}/>)}
+            </g>
+          </g>}
           {/* live heat */}
           {heat && facilities.map((f) => { const m = FACILITIES.find((x) => x.id === f.id); return m && f.waitMin > 3 && f.status !== "closed" ? <circle key={`h${f.id}`} cx={m.x} cy={m.y} r={28 + f.waitMin * 4} fill={waitColor(f.waitMin)} opacity={.22} style={{ mixBlendMode: dark ? "screen" : "multiply" }}/> : null; })}
           {/* phone redirects the organizer sent (ops) */}
@@ -258,6 +268,12 @@ export function FestivalMap({ facilities, selected, onPick, lang = "ro", variant
       <svg className="pointer-events-none absolute inset-0 block h-full w-full" style={{ overflow: "hidden", textRendering: "geometricPrecision" }} aria-hidden="true">
         {poiShown.filter((i) => showPoiLabels || (q && matches.includes(i)) || info?.id === i.id).map((i) => { const p = project(i.x, i.y); const hit = q && matches.includes(i); return <text key={`l${i.id}`} x={p.x} y={p.y + (variant === "phone" ? 9 : 8) * (hit ? 1.5 : 1) * p.k + 11} fontSize={10.5} fontWeight={600} textAnchor="middle" fill={palette.text} stroke={palette.ground} strokeWidth={3} strokeLinejoin="round" paintOrder="stroke">{i.label?.[lang] ?? i.name}</text>; })}
         {FACILITIES.map((m) => { const f = states[m.id]; const it = items.find((i) => i.id === m.id && i.kind === "facility")!; if (!f || !visible(it)) return null; const sel = selected === m.id; const closed = f.status === "closed"; const hit = q && matches.includes(it); if (!(showFacilityLabels || sel || hit || f.status === "critical" || closed)) return null; const p = project(m.x, m.y); const r = Math.max(10, Math.min(22, 9 + Math.sqrt(f.waitMin) * 3)) * (variant === "phone" ? 1.05 : 1); return <text key={`l${m.id}`} x={p.x} y={p.y + r * p.k + 12} fontSize={variant === "phone" ? 11.5 : 11} fontWeight={700} textAnchor="middle" fill={palette.text} stroke={palette.ground} strokeWidth={3.2} strokeLinejoin="round" paintOrder="stroke">{m.short} · {closed ? "×" : f.waitMin < 1 ? UI.free[lang] : `${Math.round(f.waitMin)}′`}</text>; })}
+        {/* busiest places by shared locations (ops): a number and people/m², never who */}
+        {density && !compact && density.hotspots.slice(0, 7).map((h) => { const p = project(h.x, h.y); const y = p.y - (h.kind === "stage" ? 30 : 24 * p.k + 6); const label = `~${h.estimated.toLocaleString("ro-RO")} · ${h.peakPpm.toLocaleString("ro-RO")}/m²`; const w = label.length * 6.1 + 22; return <g key={`hs${h.id}`} data-testid="density-hotspot">
+          <rect x={p.x - w / 2} y={y - 10} width={w} height={20} rx={10} fill="rgba(8,10,20,.82)" stroke={DENSITY_COLORS[h.level]} strokeWidth={1.4}/>
+          <circle cx={p.x - w / 2 + 10} cy={y} r={4} fill={DENSITY_COLORS[h.level]}/>
+          <text x={p.x - w / 2 + 18} y={y + 3.8} fontSize={10.5} fontWeight={700} fill="#fff" fontFamily="JetBrains Mono, ui-monospace, monospace">{label}</text>
+        </g>; })}
         {/* stages */}
         {STAGES.map((s) => { const it = items.find((i) => i.kind === "stage" && i.id === s.id)!; if (!visible(it)) return null; const playing = LINEUP.some((x) => x.stageId === s.id && festivalMinute !== undefined && x.start <= festivalMinute && x.end > festivalMinute); const named = pxPerUnit > .5 || info?.id === s.id; const fs = compact ? 11 : 12.5; const w = named ? s.name.length * fs * .66 + 34 : 26; const { x, y } = project(s.x, s.y); return <g key={s.id} onClick={clickable(() => setInfo(it))} className="pointer-events-auto cursor-pointer">
           <rect x={x - w / 2} y={y - 13} width={w} height={26} rx={13} fill={palette.buildingDark} stroke={playing ? (dark ? "#39ff14" : palette.golden) : "#fff"} strokeWidth={playing ? 2.5 : 1.2}/>

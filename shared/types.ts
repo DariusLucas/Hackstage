@@ -185,6 +185,8 @@ export interface DeviceProfile {
   zoneId: string;
   consentOps: boolean;
   consentMarketing: boolean;
+  /** Opt-in location sharing. Off unless the participant turns it on; can be turned off any time. */
+  consentLocation?: boolean;
   validatedReports: number;
   totalReports: number;
   spinsAvailable: number;
@@ -192,6 +194,58 @@ export interface DeviceProfile {
   questionsToday: number;
   reputation: Reputation;
   prizes: SpinResult[];
+}
+
+// ───────────────────────── opt-in location (aggregated only) ─────────────────────────
+
+/** One grid cell of the density layer. Only cells with at least `k` sharing phones are ever sent. */
+export interface DensityCell { x: number; y: number; n: number; level: 0 | 1 | 2 | 3 | 4; /** estimated people per m² */ ppm: number }
+
+/** A named place (stage, toilets, bar, gate...) and how crowded the area right around it is. */
+export interface DensityHotspot {
+  id: string;
+  kind: "stage" | FacilityKind;
+  name: string;
+  x: number;
+  y: number;
+  /** estimated people within the place's radius */
+  estimated: number;
+  /** densest spot there, people per m² */
+  peakPpm: number;
+  level: 0 | 1 | 2 | 3 | 4;
+  trend: "up" | "down" | "flat";
+}
+
+export interface ZoneDensity {
+  zoneId: string;
+  /** phones sharing their location in this zone (0 when suppressed) */
+  sharing: number;
+  /** sharing / opt-in rate, rounded: an estimate of everyone in the zone */
+  estimated: number;
+  level: 0 | 1 | 2 | 3 | 4;
+  trend: "up" | "down" | "flat";
+  /** fewer than k phones: no number is shown so nobody can be singled out */
+  suppressed: boolean;
+}
+
+/** What the organizer sees of shared locations: counts per grid cell and per zone, never a person or a trail. */
+export interface LocationDensity {
+  at: number;
+  cellSize: number;
+  k: number;
+  /** assumed share of people who opt in, used to estimate the whole crowd */
+  optInRate: number;
+  sharing: number;
+  /** of `sharing`, phones of real participants (the rest is the simulated crowd) */
+  realDevices: number;
+  estimatedPeople: number;
+  /** map units -> metres (estimate from the official map; the organisers do not publish a scale) */
+  metersPerUnit: number;
+  cells: DensityCell[];
+  hiddenCells: number;
+  zones: ZoneDensity[];
+  /** busiest named places first */
+  hotspots: DensityHotspot[];
 }
 
 export interface PostEventReport {
@@ -336,6 +390,8 @@ export interface WorldSnapshot {
   ab?: AbRun;
   /** Phone redirects the organizer sent that are still running. */
   redirects?: ActiveRedirect[];
+  /** Aggregated opt-in locations (heat map + zone numbers). */
+  density?: LocationDensity;
   /** Last 120 fest-min, one sample per fest-min (oldest first). Seeds ops charts/sparklines. */
   series?: SeriesSample[];
 }
@@ -361,6 +417,8 @@ export interface PublicState {
   notices: { id: string; text: L10n; critical: boolean; at: number }[];
   /** Public prize odds only; never includes costs, budgets, or organizer controls. */
   wheelOdds?: { prizeId: string; name: L10n; pct: number; available: boolean }[];
+  /** This phone's own location sharing, shown back to the participant. */
+  location?: { sharing: boolean; zoneId?: string; zoneSharing?: number; zoneSuppressed?: boolean; total?: number };
 }
 
 // ───────────────────────── socket.io event map ─────────────────────────
@@ -376,7 +434,7 @@ export type DemoAction =
 
 export interface ClientToServer {
   hello: (p: { deviceId: string; role: "public" | "ops"; profile?: Partial<DeviceProfile>; opsKey?: string }) => void;
-  "profile:update": (p: Partial<Pick<DeviceProfile, "lang" | "ticket" | "zoneId" | "consentOps" | "consentMarketing">>) => void;
+  "profile:update": (p: Partial<Pick<DeviceProfile, "lang" | "ticket" | "zoneId" | "consentOps" | "consentMarketing" | "consentLocation">>) => void;
   report: (p: { reportId: string; facilityId: string; level: QueueLevel; questionId?: string; clientAt: number; offlineQueued?: boolean }) => void;
   spin: (ack: (r: { ok: true; result: SpinResult; prize: Prize } | { ok: false; reason: string }) => void) => void;
 

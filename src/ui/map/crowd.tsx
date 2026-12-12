@@ -18,6 +18,9 @@ export const CROWD_LEVELS: { label: L10n; color: string }[] = [
   { label: L("Plin", "Packed", "Пълно", "Tele van"), color: "var(--color-crit)" },
 ];
 
+/** Heat-map ramp for shared-location density (blue = few people, red = packed); reads on both map palettes. */
+export const DENSITY_COLORS = ["#3b82f6", "#22d3ee", "#facc15", "#f97316", "#ef4444"] as const;
+
 const T = {
   wait: L("așteptare", "wait", "чакане", "várakozás"),
   queue: L("în coadă", "in line", "на опашка", "sorban"),

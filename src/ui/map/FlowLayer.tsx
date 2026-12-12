@@ -14,7 +14,7 @@
 import { useEffect, useRef } from "react";
 import type { FacilityStatus, VenueId } from "@shared/types";
 import type { FlowModel, FlowNode, FlowRoute } from "@shared/engine/flows";
-import { STAGE_CROWD } from "@shared/engine/density";
+import { crowdShape } from "@shared/engine/density";
 import { STAGES } from "@shared/venue";
 import { clearAt, findPath, getNav, kindAt, pointAt, snap, type Nav, type NavPath } from "@shared/map/nav";
 
@@ -43,7 +43,7 @@ const hash = (s: string) => { let h = 2166136261; for (let i = 0; i < s.length; 
 /** one more person of a stage audience: inside the crowd shape, and only on open ground (plaza, field, alley) */
 function stageSpot(nav: Nav, n: FlowNode): { x: number; y: number } {
   const st = STAGES.find((s) => s.id === n.id);
-  const shape = STAGE_CROWD[n.id] ?? { dx: 0, dy: 20, sx: 26, sy: 20 };
+  const shape = crowdShape(n.id) ?? { dx: 0, dy: 20, sx: 26, sy: 20 };
   const sx0 = st ? st.x : n.x, sy0 = st ? st.y : n.y;
   const fill = Math.min(1, n.people / Math.max(1, n.capacity ?? 1));
   const reach = Math.max(0, Math.min(1, (fill - 0.3) / 0.5));
@@ -57,7 +57,7 @@ function stageSpot(nav: Nav, n: FlowNode): { x: number; y: number } {
     else { dx = back.dx; dy = back.dy; sx = back.sx; sy = back.sy; }
     const ox = dx + gauss() * sx * 0.5, oy = dy + gauss() * sy * 0.55;
     // the audience stands in front of the stage, never on or behind it
-    if (Math.sign(oy) !== Math.sign(shape.dy) || Math.abs(oy) < 16) continue;
+    if (shape.dy !== 0 && (Math.sign(oy) !== Math.sign(shape.dy) || Math.abs(oy) < 16)) continue;
     const x = sx0 + ox, y = sy0 + oy, k = kindAt(nav, x, y);
     if (k === 1 || (k === 2 && Math.random() < 0.25)) return { x, y };
   }

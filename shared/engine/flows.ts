@@ -16,7 +16,7 @@
 import type { Facility, FacilityStatus, LineupSlot } from "../types";
 import { FACILITIES, STAGES, VENUE_ID } from "../venue";
 import { gateOutside, walkDistance } from "../map/nav";
-import { STAGE_CROWD, METERS_PER_UNIT, stagePeople } from "./density";
+import { crowdShape, METERS_PER_UNIT, stagePeople } from "./density";
 import { STAGE_PREFIX, manualPlaces, readPlace, statusForCrowd, type ManualEntry, type ManualPlace, type PlaceReading } from "./manual";
 
 export type FlowNodeKind = "stage" | "queue" | "gate";
@@ -84,7 +84,7 @@ export const walkMinutes = (d: number) => (d * METERS_PER_UNIT) / WALK_M_PER_MIN
 
 /** Where the people of a stage stand (centre of its crowd), so streams start from the crowd, not the stage roof. */
 export function crowdCentre(stageId: string, x: number, y: number) {
-  const s = STAGE_CROWD[stageId] ?? { dx: 0, dy: 20 };
+  const s = crowdShape(stageId) ?? { dx: 0, dy: 20 };
   return { x: x + s.dx * 0.7, y: y + s.dy * 0.7 };
 }
 

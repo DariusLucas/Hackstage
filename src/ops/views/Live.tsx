@@ -1,19 +1,25 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { Activity, ArrowLeft, Calendar, ChevronDown, LineChart as LineChartIcon, X } from "lucide-react";
-import { Area, CartesianGrid, ComposedChart, Line, ReferenceArea, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis, usePlotArea } from "recharts";
+import { ArrowLeft, Calendar, CheckCircle2, ChevronDown, X } from "lucide-react";
 import { formatClock } from "@shared/time";
 import { FACILITIES, LINEUP, STAGES } from "@shared/venue";
-import type { LineupSlot, WorldSnapshot } from "@shared/types";
+import type { IncidentCluster } from "@shared/types";
+import { severityFor } from "@shared/engine/clusters";
 import { useOpsPulse } from "../data";
-import { cx, Card, Eyebrow, AnimatedValue, tone } from "../kit/primitives";
+import { cx, Card, AnimatedValue, tone, facilityName } from "../kit/primitives";
 import { MapView } from "../map/MapView";
 import { IncidentCard } from "./IncidentCard";
 import { useSeries, useSeriesPoints } from "../kit/series";
 import { CountUp } from "../kit/CountUp";
-import { EcgLine, type EcgEvent } from "../kit/EcgLine";
-import { chartTheme } from "../kit/chartTheme";
 
+/** A queue needs the organizer once people wait 5+ minutes (the phone app's "Medie") or the engine rates it serious. */
+const ATTENTION_WAIT = 5;
+
+/**
+ * Live: what needs handling right now, on the map and in one list.
+ * Calm by design: the list keeps its order (oldest problem first, new ones join at the bottom),
+ * waits are whole minutes, and queues that are back under control fold away instead of crowding the list.
+ */
 export function Live({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
   const reduce = useReducedMotion();
   const w = pulse.world!;
@@ -22,118 +28,82 @@ export function Live({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
   const [expandedClusterId, setExpandedClusterId] = useState("");
   const [heat, setHeat] = useState(true);
   const [showSchedule, setShowSchedule] = useState(false);
-  const [showChart, setShowChart] = useState(true);
+  const [showQuiet, setShowQuiet] = useState(false);
 
   const handlePick = useCallback((id: string) => setDetailFacilityId((prev) => (prev === id ? "" : id)), []);
 
-  const sorted = useMemo(() => {
-    const waitOf = (id: string) => w.facilities.find((f) => f.id === id)?.waitMin ?? 0;
-    return w.clusters
-      .filter((c) => c.status !== "resolved")
-      .sort((a, b) => b.severity - a.severity || waitOf(b.facilityId) - waitOf(a.facilityId));
-  }, [w.clusters, w.facilities]);
-  const activeClusterId = sorted.some((c) => c.id === expandedClusterId) ? expandedClusterId : (sorted[0]?.id ?? "");
-  const activeCluster = sorted.find((c) => c.id === activeClusterId);
+  const waitOf = useCallback((id: string) => w.facilities.find((f) => f.id === id)?.waitMin ?? 0, [w.facilities]);
+  const needsAttention = useCallback((c: IncidentCluster) => {
+    const f = w.facilities.find((x) => x.id === c.facilityId);
+    const wait = f?.waitMin ?? 0;
+    return c.severity >= 3 || wait >= ATTENTION_WAIT || severityFor(wait, f?.trend) >= 2;
+  }, [w.facilities]);
+  const open = useMemo(() => w.clusters.filter((c) => c.status !== "resolved"), [w.clusters]);
+  // stable order: oldest first, so a new problem never pushes the one you are handling out of place
+  const attention = useMemo(() => open.filter(needsAttention).sort((a, b) => a.openedAt - b.openedAt), [open, needsAttention]);
+  const quiet = useMemo(() => open.filter((c) => !needsAttention(c)).sort((a, b) => a.openedAt - b.openedAt), [open, needsAttention]);
+  const activeClusterId = attention.some((c) => c.id === expandedClusterId) ? expandedClusterId : (attention[0]?.id ?? "");
+  const activeCluster = attention.find((c) => c.id === activeClusterId);
   const mapSelectedId = detailFacilityId || activeCluster?.facilityId || "";
 
   const chosen = w.facilities.find((f) => f.id === detailFacilityId);
   const meta = FACILITIES.find((f) => f.id === detailFacilityId);
-  const chosenCluster = w.clusters.find((c) => c.facilityId === detailFacilityId);
+  const chosenCluster = w.clusters.find((c) => c.facilityId === detailFacilityId && c.status !== "resolved") ?? w.clusters.find((c) => c.facilityId === detailFacilityId);
   const latestFacilityReport = w.recentFeed.find((f) => f.type === "report" && f.text.includes(meta?.short ?? "__none__"));
 
-  const maxWait = Math.max(...w.facilities.map((f) => f.waitMin));
-  const maxWaitPts = useSeriesPoints("maxWait", maxWait, 120);
-  const reportPts = useSeriesPoints("reportsPerMin", w.stats.reportsPerMin, 120);
-  // keep shared series sampled for other views
+  const longest = w.facilities.reduce((m, f) => (f.waitMin > m.waitMin ? f : m), w.facilities[0]);
+  const maxWait = longest?.waitMin ?? 0;
+  // keep shared series sampled for the other views (Raport, header) even though Live shows no charts
+  useSeriesPoints("maxWait", maxWait, 120);
+  useSeriesPoints("reportsPerMin", w.stats.reportsPerMin, 120);
   const flat = (value: number) => Array.from({ length: 30 }, (_, i) => ({ minute: Math.floor(w.clock.t) - 30 + i, value }));
   useSeries("medianResolveMin", w.stats.medianResolveMin, 60, flat(w.stats.medianResolveMin));
   useSeries("questionsSentTonight", w.stats.questionsSentTonight, 60, flat(w.stats.questionsSentTonight));
 
-  const t = w.clock.t;
-  const chartData = useMemo(() => {
-    const reports = new Map(reportPts.map((p) => [p.minute, p.value]));
-    return maxWaitPts.map((p) => ({ minute: p.minute, maxWait: p.value, reports: reports.get(p.minute) ?? 0 }));
-  }, [maxWaitPts, reportPts]);
-
-  const ecgEvents = useMemo<EcgEvent[]>(
-    () => w.recentFeed.filter((i) => i.type === "report").map((i) => ({ id: i.id, level: (/Raport ([SML])/.exec(i.text)?.[1] ?? "M") as EcgEvent["level"] })),
-    [w.recentFeed],
-  );
-
-  // stage schedule ribbon math (visible only when operator toggles "Program")
+  // stage schedule ribbon math (visible only when the operator opens "Program")
   const ribbonStart = Math.floor((w.clock.t - 30) / 30) * 30;
   const ribbonSpan = 180;
   const ribbonX = (min: number) => Math.max(0, Math.min(100, ((min - ribbonStart) / ribbonSpan) * 100));
   const nextWaveInMin = Math.max(0, Math.ceil(w.nextWave?.inMin ?? 0));
   const ribbonTicks = Array.from({ length: 7 }, (_, i) => ribbonStart + i * 30);
 
+  const wave = w.nextWave;
+  const waveText = !wave ? "Niciun set în desfășurare" : wave.inMin <= 0 ? `${wave.artist} a terminat. Lumea pleacă de la scenă acum.` : `${wave.artist} termină în ${Math.ceil(wave.inMin)} min`;
+
   return (
-    <div className="flex flex-col gap-2.5 lg:h-[calc(100dvh-80px)] lg:overflow-hidden">
-      {/* Slim Live Telemetry & View Strip */}
-      <div className="panel flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-1.5 rounded-xl border border-line px-3 py-1.5">
-        <div className="flex min-w-0 items-center gap-3">
-          {w.nextWave ? (
-            <span className={cx("inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-1 font-mono text-[11px] font-medium", w.nextWave.inMin <= 0 ? "border-neon/50 bg-neon/10 text-neon" : "border-line bg-surface-2 text-ink-2")}>
-              <span className={cx("h-1.5 w-1.5 rounded-full", w.nextWave.inMin <= 0 ? "bg-neon" : "bg-info")} />
-              <span className="truncate font-semibold text-ink">{w.nextWave.artist}</span>
-              <span className="text-muted">·</span>
-              <span>{w.nextWave.inMin <= 0 ? "val activ" : `val în ${Math.ceil(w.nextWave.inMin)} min`}</span>
-            </span>
-          ) : (
-            <span className="font-mono text-[11px] text-muted">Program activ</span>
-          )}
-          <div data-testid="heartbeat-strip" className="hidden w-[180px] items-center md:flex">
-            <EcgLine height={22} label={true} reportsPerMin={w.stats.reportsPerMin} maxWait={maxWait} events={ecgEvents} />
-          </div>
-        </div>
-
-        <div className="flex shrink-0 items-center gap-4">
-          <dl className="hidden items-center gap-4 font-mono text-[11px] lg:flex">
-            <div className="flex items-baseline gap-1.5">
-              <dt className="text-muted">Max</dt>
-              <dd className={cx("font-semibold tabular-nums", maxWait >= 15 ? "text-crit" : maxWait >= 8 ? "text-warn" : "text-ink")}>
-                {maxWait.toFixed(1)} min
-              </dd>
-            </div>
-            <div className="flex items-baseline gap-1.5 border-l border-line pl-4">
-              <dt className="text-muted">Mediană</dt>
-              <dd className="font-semibold tabular-nums text-ink">{w.stats.medianResolveMin.toFixed(1)} min</dd>
-            </div>
-            <div className="flex items-baseline gap-1.5 border-l border-line pl-4">
-              <dt className="text-muted">Întrebări</dt>
-              <dd className="font-semibold tabular-nums text-ink">{w.stats.questionsSentTonight}</dd>
-            </div>
-            <div className="flex items-baseline gap-1.5 border-l border-line pl-4">
-              <dt className="text-muted">Bucle</dt>
-              <dd className="font-semibold tabular-nums text-neon">{w.stats.loopsClosed}</dd>
-            </div>
-          </dl>
-
-          <div className="flex items-center gap-1.5 border-l border-line pl-3">
-            <button
-              type="button"
-              onClick={() => setShowSchedule((v) => !v)}
-              aria-expanded={showSchedule}
-              className={cx("inline-flex h-7 items-center gap-1.5 rounded-md border px-2 font-mono text-[10.5px] transition-colors", showSchedule ? "border-neon/50 bg-neon/10 text-neon" : "border-line bg-surface-2 text-muted hover:text-ink")}
-            >
-              <Calendar size={12} />
-              <span>Program</span>
-              <ChevronDown size={12} className={cx("transition-transform", showSchedule && "rotate-180")} />
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowChart((v) => !v)}
-              aria-expanded={showChart}
-              className={cx("inline-flex h-7 items-center gap-1.5 rounded-md border px-2 font-mono text-[10.5px] transition-colors", showChart ? "border-line-strong bg-surface-3 text-ink" : "border-line bg-surface-2 text-muted hover:text-ink")}
-            >
-              <LineChartIcon size={12} />
-              <span>Puls 120m</span>
-            </button>
-          </div>
-        </div>
+    <div className="flex flex-col gap-3 lg:h-[calc(100dvh-80px)] lg:overflow-hidden">
+      {/* Summary: four plain answers an organizer needs at a glance */}
+      <div className="grid shrink-0 grid-cols-3 gap-2 lg:grid-cols-[minmax(0,1.6fr)_repeat(3,minmax(0,1fr))_auto]">
+        <Readout label="Scena mare" className="col-span-3 lg:col-span-1">
+          <span className="flex min-w-0 items-center gap-2 text-[15px] font-semibold leading-snug">
+            <i className={cx("h-2 w-2 shrink-0 rounded-full", wave && wave.inMin <= 0 ? "bg-neon animate-live" : "bg-info")} />
+            <span className="min-w-0 lg:truncate">{waveText}</span>
+          </span>
+        </Readout>
+        <Readout label="Necesită atenție">
+          <span className={cx("font-display text-[30px] leading-none", attention.length ? "text-warn" : "text-neon")}>{attention.length}</span>
+          <span className="ml-1.5 text-[12px] text-muted">{attention.length === 1 ? "coadă" : "cozi"}</span>
+        </Readout>
+        <Readout label="Cea mai lungă coadă">
+          <span className="font-display text-[30px] leading-none" style={{ color: maxWait >= 15 ? "var(--color-crit)" : maxWait >= 8 ? "var(--color-warn)" : undefined }}>{Math.round(maxWait)}</span>
+          <span className="ml-1 text-[12px] text-muted">min{longest && maxWait >= 1 ? `, ${facilityName(longest.id)}` : ""}</span>
+        </Readout>
+        <Readout label="Rezolvate în seara asta">
+          <span className="font-display text-[30px] leading-none text-neon"><CountUp value={w.stats.loopsClosed} /></span>
+          <span className="ml-1.5 text-[12px] text-muted">{w.stats.medianResolveMin ? `în ~${Math.round(w.stats.medianResolveMin)} min` : ""}</span>
+        </Readout>
+        <button
+          type="button"
+          onClick={() => setShowSchedule((v) => !v)}
+          aria-expanded={showSchedule}
+          className={cx("panel col-span-3 inline-flex items-center justify-center gap-2 rounded-xl border px-4 py-2 text-[13px] font-semibold transition-colors lg:col-span-1", showSchedule ? "border-neon/50 text-neon" : "border-line text-ink-2 hover:text-ink")}
+        >
+          <Calendar size={15} />
+          Program
+          <ChevronDown size={14} className={cx("transition-transform", showSchedule && "rotate-180")} />
+        </button>
       </div>
 
-      {/* Collapsible 3-Stage Lineup Schedule Drawer */}
       <AnimatePresence initial={false}>
         {showSchedule && (
           <motion.div
@@ -141,8 +111,9 @@ export function Live({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
             animate={{ opacity: 1, height: "auto" }}
             exit={{ opacity: 0, height: 0 }}
             transition={{ duration: reduce ? 0 : 0.18 }}
-            className="shrink-0 overflow-hidden"
+            className="shrink-0 overflow-x-auto overflow-y-hidden"
           >
+            <div className="min-w-[640px]">
             <Card className="px-3 py-2">
               <div className="relative h-[68px] overflow-hidden">
                 <div className="absolute inset-y-0 left-[96px] right-0">
@@ -208,56 +179,43 @@ export function Live({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
                 </div>
               </div>
             </Card>
+            </div>
           </motion.div>
         )}
       </AnimatePresence>
 
-      {/* Main Split: Hero Map + Scannable Active Clusters */}
       <div className="grid min-h-0 flex-1 grid-cols-12 gap-3">
         <Card className="map-frame relative col-span-12 h-[64vh] min-h-[380px] overflow-hidden p-0 lg:col-span-8 lg:h-auto lg:min-h-0">
           <div className="absolute inset-0 z-0">
-            <MapView
-              facilities={w.facilities}
-              onPick={handlePick}
-              selected={mapSelectedId}
-              heat={heat}
-              labels={true}
-              clusters={w.clusters}
-              festivalMinute={w.clock.t}
-            />
+            <MapView facilities={w.facilities} onPick={handlePick} selected={mapSelectedId} heat={heat} labels={true} clusters={w.clusters} festivalMinute={w.clock.t} />
           </div>
-
-          {/* Unified Top-Right Dark Frosted Map Toolbar */}
           <div className="absolute right-3 top-3 z-20 flex items-center gap-1.5">
-            <div className="flex overflow-hidden rounded-md border border-line-strong bg-bg/85 font-mono text-[10.5px] backdrop-blur-md">
-              <button
-                type="button"
-                onClick={() => setHeat((v) => !v)}
-                className={cx("flex items-center gap-1.5 px-2.5 py-1 transition-colors", heat ? "bg-surface-3 text-ink" : "text-muted hover:text-ink")}
-              >
-                <span className={cx("h-1.5 w-1.5 rounded-full", heat ? "bg-neon" : "bg-line-strong")} />
-                Căldură
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => setHeat((v) => !v)}
+              className={cx("flex items-center gap-1.5 rounded-lg border border-line-strong bg-bg/85 px-2.5 py-1 text-[12px] backdrop-blur-md transition-colors", heat ? "text-ink" : "text-muted hover:text-ink")}
+            >
+              <span className={cx("h-1.5 w-1.5 rounded-full", heat ? "bg-neon" : "bg-line-strong")} />
+              Cozi pe hartă
+            </button>
           </div>
-
-          {/* Quiet Top-Left Wait Scale Legend */}
-          <div className="pointer-events-none absolute left-3 top-3 z-10 flex h-7 items-center gap-2.5 rounded-md border border-line bg-bg/80 px-2.5 backdrop-blur-sm">
+          <div className="pointer-events-none absolute left-3 top-3 z-10 flex h-7 items-center gap-2.5 rounded-lg border border-line bg-bg/80 px-2.5 backdrop-blur-sm">
             <div className="flex h-1.5 w-24 overflow-hidden rounded-[1px]">
               {[0, 4, 8, 14, 20].map((n) => <i key={n} className="flex-1" style={{ background: tone(n) }} />)}
             </div>
-            <span className="font-mono text-[10px] text-muted">0–20+ min</span>
+            <span className="text-[11px] text-muted">așteptare 0 până la 20+ min</span>
           </div>
         </Card>
 
-        <div className="col-span-12 flex min-h-0 flex-col gap-2 pr-0.5 lg:col-span-4 lg:overflow-y-auto">
+        {/* on phones the list comes before the map: what needs handling first */}
+        <div className="order-first col-span-12 flex min-h-0 flex-col gap-2 pr-0.5 lg:order-none lg:col-span-4 lg:overflow-y-auto">
           {chosen && meta ? (
             <div className="space-y-2">
               <Card className="p-3.5">
                 <div className="flex items-center justify-between gap-2">
                   <button type="button" onClick={() => setDetailFacilityId("")} className="inline-flex items-center gap-1 font-mono text-[11px] text-muted hover:text-ink">
                     <ArrowLeft size={13} />
-                    Clustere active
+                    Înapoi la listă
                   </button>
                   <button type="button" onClick={() => setDetailFacilityId("")} aria-label="Închide detaliu" className="text-muted hover:text-ink">
                     <X size={16} />
@@ -266,14 +224,9 @@ export function Live({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
                 <div className="mt-2.5 flex items-baseline justify-between gap-2">
                   <h2 className="text-[18px] font-semibold leading-tight text-ink">{meta.name.ro}</h2>
                   <div className="shrink-0 font-mono text-[24px] font-semibold leading-none tabular-nums">
-                    <AnimatedValue>{chosen.waitMin.toFixed(1)}</AnimatedValue>
+                    <AnimatedValue>{Math.round(chosen.waitMin)}</AnimatedValue>
                     <span className="ml-1 text-[11px] font-normal text-muted">min</span>
                   </div>
-                </div>
-                <div className="mt-2 h-14">
-                  <svg viewBox="0 0 300 60" className="h-full w-full">
-                    <polyline points={pulse.history.slice(-30).map((v, i) => `${i * 10},${58 - (v.waits[detailFacilityId] ?? 2) * 2}`).join(" ")} fill="none" stroke="var(--color-neon)" strokeWidth="2" />
-                  </svg>
                 </div>
                 <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2 font-mono text-[11px] text-muted">
                   <span>Încredere <CountUp value={chosen.confidence * 100} format="pct1" /></span>
@@ -290,131 +243,74 @@ export function Live({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
                 <IncidentCard c={chosenCluster} actions={pulse} />
               )}
             </div>
-          ) : sorted.length ? (
+          ) : (
             <>
-              <div className="flex shrink-0 items-center justify-between px-0.5">
-                <h2 className="h-section">Clustere active</h2>
-                <span className="rounded-md border border-line bg-surface px-2 py-0.5 font-mono text-[11px] text-muted">
-                  {sorted.length} deschise
-                </span>
+              <div className="flex shrink-0 items-baseline justify-between px-0.5">
+                <h2 className="h-section">Necesită atenție</h2>
+                <span className="text-[12px] text-muted">cea mai veche sus</span>
               </div>
-              <AnimatePresence initial={false}>
-                {sorted.map((c) => {
-                  const isExpanded = c.id === activeClusterId;
-                  return (
+              {attention.length ? (
+                <AnimatePresence initial={false}>
+                  {attention.map((c) => (
                     <motion.div
                       key={c.id}
-                      initial={reduce ? false : { opacity: 0, y: 6 }}
+                      layout={reduce ? false : "position"}
+                      initial={reduce ? false : { opacity: 0, y: 8 }}
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, height: 0 }}
-                      transition={{ duration: reduce ? 0 : .18 }}
+                      transition={{ duration: reduce ? 0 : .3 }}
                     >
-                      <IncidentCard
-                        c={c}
-                        actions={pulse}
-                        compact={!isExpanded}
-                        onSelect={() => setExpandedClusterId(c.id)}
-                      />
+                      <IncidentCard c={c} actions={pulse} compact={c.id !== activeClusterId} onSelect={() => setExpandedClusterId(c.id)} />
                     </motion.div>
-                  );
-                })}
-              </AnimatePresence>
+                  ))}
+                </AnimatePresence>
+              ) : (
+                <Card className="flex flex-col items-center justify-center py-8 text-center">
+                  <CheckCircle2 size={24} className="text-neon" />
+                  <p className="mt-3 text-[15px] font-semibold">Nicio coadă nu are nevoie de tine acum</p>
+                  <p className="mt-1 text-[13px] text-muted">Toate punctele sunt sub {ATTENTION_WAIT} minute de așteptare.</p>
+                </Card>
+              )}
+
+              {quiet.length > 0 && (
+                <div className="panel mt-1 rounded-xl border border-line">
+                  <button type="button" onClick={() => setShowQuiet((v) => !v)} aria-expanded={showQuiet} className="flex w-full items-center justify-between gap-2 px-3.5 py-3 text-left">
+                    <span>
+                      <span className="block text-[13.5px] font-semibold">Sub control ({quiet.length})</span>
+                      <span className="block text-[12px] text-muted">Semnalate mai devreme, acum sub {ATTENTION_WAIT} min. Închide-le când confirmi.</span>
+                    </span>
+                    <ChevronDown size={16} className={cx("shrink-0 text-muted transition-transform", showQuiet && "rotate-180")} />
+                  </button>
+                  {showQuiet && (
+                    <ul className="border-t border-line">
+                      {quiet.map((c) => (
+                        <li key={c.id} className="flex items-center justify-between gap-2 border-b border-line px-3.5 py-2 last:border-b-0">
+                          <button type="button" onClick={() => setDetailFacilityId(c.facilityId)} className="min-w-0 text-left">
+                            <span className="block truncate text-[13px] font-medium">{facilityName(c.facilityId)}</span>
+                            <span className="block text-[11.5px] text-muted">acum ~{Math.round(waitOf(c.facilityId))} min, semnalat la {formatClock(c.openedAt)}</span>
+                          </button>
+                          <button type="button" onClick={() => pulse.resolve(c.id)} className="shrink-0 rounded-lg border border-line-strong px-2.5 py-1 text-[12px] text-ink-2 transition-colors hover:border-neon/60 hover:text-neon">
+                            Rezolvat
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
             </>
-          ) : (
-            <Card className="flex min-h-64 flex-col items-center justify-center text-center">
-              <Activity size={24} className="text-neon" />
-              <h2 className="h-section mt-3">Niciun cluster activ</h2>
-              <p className="mt-1 text-sm text-muted">Festivalul respiră.</p>
-              <div className="mt-4 h-10 w-full">
-                <svg viewBox="0 0 300 40" className="h-full w-full">
-                  <path d="M0 20 H300" fill="none" stroke="var(--color-neon)" strokeOpacity=".45" />
-                </svg>
-              </div>
-            </Card>
           )}
         </div>
       </div>
-
-      {/* Collapsible Full-Width Festival Pulse 120m Chart */}
-      {showChart && (
-        <Card className="flex h-[128px] shrink-0 flex-col overflow-hidden p-2.5">
-          <div className="mb-1 flex items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <Eyebrow>Pulsul festivalului · ultimele 120 min</Eyebrow>
-              <div className="flex items-center gap-3 font-mono text-[10px] text-muted">
-                <span className="flex items-center gap-1"><i className="h-1.5 w-3 rounded-sm bg-warn" />Așteptare max</span>
-                <span className="flex items-center gap-1"><i className="h-0.5 w-3 bg-info" />Rapoarte/min</span>
-              </div>
-            </div>
-            <button type="button" onClick={() => setShowChart(false)} aria-label="Ascunde grafic" className="text-muted hover:text-ink">
-              <X size={14} />
-            </button>
-          </div>
-          <FestivalPulseChart data={chartData} t={t} lineup={w.lineup ?? LINEUP} nextWave={w.nextWave} />
-        </Card>
-      )}
     </div>
   );
 }
 
-const WAVE_MIN = 25;
-const HEAT = { crit: 15, warn: 8 };
-type PulsePoint = { minute: number; maxWait: number; reports: number };
-
-/** Heat gradient in plot pixel space, so colour follows the value on the left axis (not the area's own bounding box). */
-function HeatDefs({ yMax }: { yMax: number }) {
-  const area = usePlotArea();
-  if (!area) return null;
-  const y1 = area.y, y2 = area.y + area.height;
-  const at = (v: number) => Math.min(1, Math.max(0, 1 - v / yMax));
-  const stops = (alpha: number) => <>
-    <stop offset="0" stopColor="var(--color-crit)" stopOpacity={alpha} />
-    <stop offset={at(HEAT.crit)} stopColor="var(--color-crit)" stopOpacity={alpha} />
-    <stop offset={at((HEAT.crit + HEAT.warn) / 2)} stopColor="var(--color-hot)" stopOpacity={alpha * .8} />
-    <stop offset={at(HEAT.warn)} stopColor="var(--color-warn)" stopOpacity={alpha * .65} />
-    <stop offset="1" stopColor="var(--color-neon)" stopOpacity={alpha * .12} />
-  </>;
-  return <defs>
-    <linearGradient id="wait-heat" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1={y1} y2={y2}>{stops(.55)}</linearGradient>
-    <linearGradient id="wait-heat-stroke" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1={y1} y2={y2}>{stops(1)}</linearGradient>
-  </defs>;
-}
-
-const shortLabel = (name: string) => name.length > 12 ? `${name.slice(0, 11).trimEnd()}…` : name;
-
-function FestivalPulseChart({ data, t, lineup, nextWave }: { data: PulsePoint[]; t: number; lineup: LineupSlot[]; nextWave: WorldSnapshot["nextWave"] }) {
-  const dataMax = data.reduce((m, p) => Math.max(m, p.maxWait), 0);
-  const yMax = Math.max(20, Math.ceil(dataMax / 5) * 5);
-  const reportsMax = Math.max(6, Math.ceil(data.reduce((m, p) => Math.max(m, p.reports), 0) / 2) * 2);
-  const x0 = Math.floor(t) - 100, x1 = Math.floor(t) + 20;
-  const ends = lineup.filter((slot) => slot.end >= x0 && slot.end <= x1).sort((a, b) => a.end - b.end);
-  const visibleEnds: LineupSlot[] = [];
-  for (const slot of ends) {
-    const prev = visibleEnds.at(-1);
-    if (!prev || slot.end - prev.end >= 25) visibleEnds.push(slot);
-  }
-  const justEnded = lineup.filter((slot) => slot.end <= t && t - slot.end <= WAVE_MIN).sort((a, b) => b.end - a.end)[0];
-  const upcoming = !justEnded && nextWave && nextWave.inMin > 0 ? { from: t + nextWave.inMin, artist: nextWave.artist } : undefined;
-  const wave = justEnded ? { from: justEnded.end, to: Math.min(x1, justEnded.end + WAVE_MIN), live: true } : upcoming ? { from: upcoming.from, to: Math.min(x1, upcoming.from + WAVE_MIN), live: false } : undefined;
-  const ticks = Array.from({ length: 5 }, (_, i) => Math.ceil((x0 + 4) / 30) * 30 + i * 30).filter((v) => v >= x0 && v <= x1);
-  const labelProps = { fill: "var(--color-muted)", fontSize: 9, fontFamily: "var(--font-mono)" };
+function Readout({ label, children, className = "" }: { label: string; children: React.ReactNode; className?: string }) {
   return (
-    <div className="min-h-0 w-full flex-1">
-      <ResponsiveContainer width="100%" height="100%">
-        <ComposedChart data={data} margin={{ top: 12, right: 2, bottom: 0, left: 0 }}>
-          <HeatDefs yMax={yMax} />
-          <CartesianGrid {...chartTheme.grid} />
-          <XAxis type="number" dataKey="minute" domain={[x0, x1]} ticks={ticks} tickFormatter={(v: number) => formatClock(v)} tick={{ ...chartTheme.tick, fontSize: 9 }} axisLine={false} tickLine={false} allowDataOverflow />
-          <YAxis yAxisId="wait" domain={[0, yMax]} ticks={Array.from({ length: yMax / 5 + 1 }, (_, i) => i * 5)} tickFormatter={(v: number) => `${v}\u00a0min`} tick={{ ...chartTheme.tick, fontSize: 9 }} axisLine={false} tickLine={false} width={52} />
-          <YAxis yAxisId="reports" orientation="right" domain={[0, reportsMax]} allowDecimals={false} tickCount={4} tickFormatter={(v: number) => `${v}/min`} tick={{ ...chartTheme.tick, fontSize: 9, fill: "var(--color-info)" }} axisLine={false} tickLine={false} width={38} />
-          <Tooltip contentStyle={chartTheme.tooltip.contentStyle} labelFormatter={(v) => formatClock(Number(v))} formatter={(value, name) => name === "maxWait" ? [`${Number(value).toFixed(1)} min`, "Așteptare max"] : [`${value}/min`, "Rapoarte"]} />
-          {wave && <ReferenceArea yAxisId="wait" x1={wave.from} x2={wave.to} fill="var(--color-neon)" fillOpacity={wave.live ? .10 : .04} stroke="var(--color-neon)" strokeOpacity={wave.live ? .32 : .15} strokeDasharray="2 3" label={{ value: wave.live ? "VAL ACTIV" : "VAL ESTIMAT", position: "insideBottom", ...labelProps, fill: "var(--color-neon)", fontWeight: 700 }} />}
-          <Area yAxisId="wait" dataKey="maxWait" type="monotone" stroke="url(#wait-heat-stroke)" strokeWidth={1.6} fill="url(#wait-heat)" baseValue={0} isAnimationActive={false} />
-          <Line yAxisId="reports" dataKey="reports" type="monotone" stroke="var(--color-info)" strokeWidth={1.5} dot={false} isAnimationActive={false} />
-          {visibleEnds.map((slot, i) => <ReferenceLine key={slot.id} yAxisId="wait" x={slot.end} stroke="var(--color-info)" strokeOpacity={.55} strokeDasharray="3 3" label={{ value: shortLabel(slot.artist), position: "insideTopRight", angle: 0, dy: (i % 2) * 11, ...labelProps }} />)}
-          <ReferenceLine yAxisId="wait" x={Math.floor(t)} stroke="var(--color-neon)" strokeWidth={1} />
-        </ComposedChart>
-      </ResponsiveContainer>
+    <div className={cx("panel min-w-0 rounded-xl border border-line px-3.5 py-2.5", className)}>
+      <div className="text-[12px] leading-tight text-muted lg:truncate">{label}</div>
+      <div className="mt-1 flex min-w-0 flex-wrap items-baseline">{children}</div>
     </div>
   );
 }

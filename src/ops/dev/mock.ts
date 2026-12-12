@@ -32,7 +32,7 @@ const report: PostEventReport = {
 };
 export const createMockWorld = (): WorldSnapshot => ({
   venueId: VENUE_ID,
-  clock: { t: DEMO_START_T, speed: 10, paused: false }, feed: "live",
+  clock: { t: DEMO_START_T, speed: 3, paused: false }, feed: "live",
   facilities: FACILITIES.map((f, i) => { const waitMin = [4, 6, 8, 3, 7, 19, 3, 9, 12, 5, 8, 4, 10][i] ?? 4; return { id: f.id, queue: Math.round(waitMin * f.servers * f.serviceRatePerServer), waitMin, trend: i === 5 ? "up" : i % 3 ? "flat" : "down", confidence: f.hasPassiveSensor ? .91 : .82, status: waitMin > 15 ? "critical" : waitMin >= 5 ? "busy" : "ok", staffBoost: 0 } as const; }),
   clusters: [],
   recentFeed: ["14 persoane au confirmat coada la WC Berărie", "Senzorii estimează 19 min la WC Berărie", "Valul Swae Lee s-a încheiat · întrebări trimise"].map((text, i) => ({ id: `feed-${i}`, at: 124 - i, type: "report" as const, text })),

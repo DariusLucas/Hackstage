@@ -14,7 +14,7 @@ import { singleLineYTick } from "../kit/YTick";
 import { SignalSankey } from "../kit/SignalSankey";
 
 const kindRo: Record<string, string> = { queue: "Coadă", access: "Acces", safety: "Siguranță", cleanliness: "Curățenie" };
-const statusRo: Record<string, string> = { open: "Deschis", assigned: "Alocat", resolved: "Rezolvat" };
+const statusRo: Record<string, string> = { open: "Deschis", assigned: "Aprobat", resolved: "Rezolvat" };
 const severityColor = (s: number) => `var(--color-${s >= 4 ? "crit" : s === 3 ? "hot" : s === 2 ? "warn" : "ok-2"})`;
 const Pill = ({ children, color = "var(--color-ink-2)" }: { children: ReactNode; color?: string }) => (
   <span className="inline-flex items-center gap-1.5 whitespace-nowrap font-mono text-[10.5px] uppercase tracking-[.03em] text-ink-2">
@@ -167,7 +167,7 @@ export function Incidents({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) 
               <table className="w-full min-w-[640px] text-left text-[11.5px]">
                 <thead className="label-mono border-b border-line bg-surface-2/50">
                   <tr>
-                    {["Severitate", "Punct", "Tip", "Raportări", "Deschis", "Echipă", "Rezolvare", "Status", "Tendință"].map((x) => (
+                    {["Severitate", "Punct", "Tip", "Raportări", "Deschis", "Rezolvare", "Status", "Tendință"].map((x) => (
                       <th key={x} className="px-3 py-2.5">{x}</th>
                     ))}
                   </tr>
@@ -196,7 +196,6 @@ export function Incidents({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) 
                           <td className="px-3 py-2.5"><Pill>{kindRo[c.kind]}</Pill></td>
                           <td className="px-3 py-2.5 font-mono text-ink-2">{c.humanReportCount} uman · {Math.max(0, c.reportCount - c.humanReportCount)} bot</td>
                           <td className="px-3 py-2.5 font-mono">{formatClock(c.openedAt)}</td>
-                          <td className="px-3 py-2.5 text-ink-2">{c.assignedTo ?? "—"}</td>
                           <td className="px-3 py-2.5 font-mono">{c.status === "resolved" ? `${Math.max(1, Math.round((c.resolvedAt ?? c.openedAt) - c.openedAt))} min` : "—"}</td>
                           <td className="px-3 py-2.5">
                             <Pill color={c.status === "resolved" ? "var(--color-neon)" : c.status === "assigned" ? "var(--color-info)" : "var(--color-warn)"}>

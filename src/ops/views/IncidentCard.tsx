@@ -1,5 +1,4 @@
-import { useState } from "react";
-import { Check, ChevronDown } from "lucide-react";
+import { Check } from "lucide-react";
 import type { IncidentCluster } from "@shared/types";
 import { useOpsPulse } from "../data";
 import { cx, Card, Btn, facilityName, sev } from "../kit/primitives";
@@ -9,8 +8,6 @@ import { useReducedMotion } from "motion/react";
 import { BorderBeam } from "@/components/magicui/border-beam";
 
 export function IncidentCard({ c, actions, compact = false, onSelect }: { c: IncidentCluster; actions: ReturnType<typeof useOpsPulse>; compact?: boolean; onSelect?: () => void }) {
-  const [team, setTeam] = useState(c.fix.who);
-  const [showAssign, setShowAssign] = useState(false);
   const reduce = useReducedMotion();
   const now = actions.world?.clock.t ?? c.openedAt;
   const age = Math.max(0, Math.floor(now - c.openedAt));
@@ -39,15 +36,12 @@ export function IncidentCard({ c, actions, compact = false, onSelect }: { c: Inc
             <span className="truncate text-[13px] font-semibold text-ink">{facilityName(c.facilityId)}</span>
           </span>
           <span className="shrink-0 font-mono text-[13px] font-semibold tabular-nums" style={{ color: waitColor }}>
-            {wait.toFixed(1)} min
+            {Math.round(wait)} min
           </span>
         </div>
-        <div className="mt-1 flex items-center justify-between gap-2 pl-4 font-mono text-[10.5px]">
+        <div className="mt-1 flex items-center justify-between gap-2 pl-4 text-[11.5px]">
           <span className="truncate text-muted">
-            S{severity} {sev[severity].toLowerCase()} · {age}m{c.afterArtist ? ` · ${c.afterArtist}` : ""}
-          </span>
-          <span className={cx("shrink-0 font-semibold", delta < 0 ? "text-neon" : delta > 0 ? "text-crit" : "text-muted")}>
-            {deltaLabel}
+            {sev[severity].charAt(0) + sev[severity].slice(1).toLowerCase()}, deschis de {age} min{c.afterArtist ? `, după ${c.afterArtist}` : ""}
           </span>
         </div>
       </button>
@@ -61,10 +55,10 @@ export function IncidentCard({ c, actions, compact = false, onSelect }: { c: Inc
         {severity >= 3 && !resolved && !reduce && <BorderBeam size={110} duration={5} colorFrom="var(--color-crit)" colorTo="var(--color-warn)" borderWidth={1.5} />}
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <div className="flex items-center gap-2 font-mono text-[10.5px] uppercase tracking-[.04em]">
+            <div className="flex items-center gap-2 text-[11.5px]">
               <span className={cx("inline-block h-2 w-2 rounded-[2px]", sevDotClass)} />
-              <span className={sevTextClass}>S{severity} {sev[severity].toLowerCase()}</span>
-              <span className="text-muted">· {c.status === "assigned" ? "alocat" : resolved ? "rezolvat" : "deschis"} {age}m</span>
+              <span className={cx("font-semibold", sevTextClass)}>{sev[severity].charAt(0) + sev[severity].slice(1).toLowerCase()}</span>
+              <span className="text-muted">· {c.status === "assigned" ? "aprobat" : resolved ? "rezolvat" : "deschis"} de {age} min</span>
             </div>
             <h3 className="mt-1 text-[18px] font-semibold leading-tight text-ink">
               {facilityName(c.facilityId)}
@@ -72,7 +66,7 @@ export function IncidentCard({ c, actions, compact = false, onSelect }: { c: Inc
             </h3>
           </div>
           <div className="shrink-0 text-right font-mono text-[22px] font-semibold leading-none tabular-nums" style={{ color: waitColor }}>
-            {wait.toFixed(1)}<span className="ml-1 text-[11px] font-normal text-muted">min</span>
+            {Math.round(wait)}<span className="ml-1 text-[11px] font-normal text-muted">min</span>
           </div>
         </div>
 
@@ -110,37 +104,12 @@ export function IncidentCard({ c, actions, compact = false, onSelect }: { c: Inc
             {c.status === "assigned" ? "Aprobat" : "Aprobă propunerea"}
           </Btn>
           <Btn secondary disabled={resolved} onClick={() => actions.resolve(c.id)}>Rezolvat</Btn>
-          <button
-            type="button"
-            disabled={resolved}
-            onClick={() => setShowAssign((v) => !v)}
-            aria-expanded={showAssign}
-            className="inline-flex min-h-9 items-center gap-1 rounded-md border border-line-strong px-2.5 text-xs text-ink-2 transition hover:border-ink-2 hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            Echipă
-            <ChevronDown size={13} className={cx("transition-transform", showAssign && "rotate-180")} />
-          </button>
         </div>
 
-        {showAssign && !resolved && (
-          <div className="mt-2 flex items-center gap-2 rounded-md border border-line bg-surface-2 p-2">
-            <select value={team} onChange={(e) => setTeam(e.target.value)} className="h-8 min-w-0 flex-1 rounded border border-line-strong bg-bg px-2 text-xs text-ink">
-              <option>{c.fix.who}</option>
-              <option>Echipa Sanitar Nord</option>
-              <option>Echipa Sanitar Vest</option>
-              <option>Echipa Sanitar Centru</option>
-              <option>Echipa Sanitar Est</option>
-            </select>
-            <Btn secondary className="min-h-8 px-2.5" onClick={() => { actions.assign(c.id, team); setShowAssign(false); }}>
-              Alocă echipă
-            </Btn>
-          </div>
-        )}
-
-        <div className="mt-2.5 flex items-center gap-2 border-t border-line pt-2 text-[10px] text-muted">
+        <div className="mt-2.5 flex items-center gap-2 border-t border-line pt-2 text-[11px] text-muted">
           <span className="h-1.5 w-1.5 rounded-full bg-warn" />deschis
           <span className="h-px flex-1 bg-line" />
-          <span className={cx("h-1.5 w-1.5 rounded-full", c.status === "open" ? "bg-line-strong" : "bg-info")} />alocat
+          <span className={cx("h-1.5 w-1.5 rounded-full", c.status === "open" ? "bg-line-strong" : "bg-info")} />aprobat
           <span className="h-px flex-1 bg-line" />
           <span className={cx("h-1.5 w-1.5 rounded-full", resolved ? "bg-neon" : "bg-line-strong")} />rezolvat
         </div>

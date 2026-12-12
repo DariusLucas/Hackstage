@@ -93,7 +93,7 @@ export function DemoPanel({ pulse, close }: { pulse: ReturnType<typeof useOpsPul
         <div className="flex items-center gap-2">
           <span className="label-mono">viteză</span>
           <div className="flex overflow-hidden rounded-md border border-line-strong">
-            {[1, 10, 30, 60].map((s) => (
+            {[1, 3, 10, 30].map((s) => (
               <button key={s} onClick={() => run({ type: "set_speed", speed: s }, `Viteză ×${s}`)} className={cx("px-2.5 py-1.5 font-mono text-[11px] transition-colors", w.clock.speed === s ? "bg-ink text-bg" : "text-ink-2 hover:text-ink")}>
                 ×{s}
               </button>

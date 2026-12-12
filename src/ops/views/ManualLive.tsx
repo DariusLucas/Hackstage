@@ -28,7 +28,7 @@ export function ManualLive({ pulse }: { pulse: ReturnType<typeof useOpsPulse> })
   const rows = useMemo(() => places.filter((p) => readings[p.id]).map((p) => ({ p, r: readings[p.id]! })), [places, readings]);
   const queues = rows.filter((x) => x.r.measure === "queue").sort((a, b) => b.r.wait!.mid - a.r.wait!.mid);
   const crowds = rows.filter((x) => x.r.measure === "crowd" && x.r.source !== "reports").sort((a, b) => b.r.mid - a.r.mid);
-  const worst = queues[0], biggest = crowds[0];
+  const worst = queues.find((x) => x.r.source !== "reports" || x.r.confirmed || (x.r.reports ?? 0) >= 3), biggest = crowds[0];
   const attention = queues.filter((x) => x.r.status !== "ok");
   const pickedPlace = places.find((p) => p.id === picked) ?? places.find((p) => p.id === `stage:${picked}`);
   const empty = !view.entries.length && !(w.crowdReports?.length);

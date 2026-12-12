@@ -179,18 +179,20 @@ export function withReports(places: Record<string, PlaceReading>, state: CrowdRe
       const rs = state.reports.filter((r) => r.venueId === venueId && r.placeId === p.id && (r.kind === "packed" || r.kind === "help") && r.status !== "dismissed" && r.status !== "unconfirmed" && r.t <= t && t - r.t <= (r.status === "confirmed" ? 2 * CONFIRM_WINDOW : CONFIRM_WINDOW));
       if (!rs.length) continue;
       if (out === places) out = { ...places };
-      const issue = rs.some((r) => r.kind === "help") ? "help" : "packed";
-      out[p.id] = { placeId: p.id, measure: "crowd", min: 0, max: 0, mid: 0, status: "critical", source: "reports", trend: "flat", lastT: Math.max(...rs.map((r) => r.t)), upcoming: false, reports: new Set(rs.map((r) => r.deviceId)).size, issue };
+      out[p.id] = { placeId: p.id, measure: "crowd", min: 0, max: 0, mid: 0, status: "critical", source: "reports", trend: "flat", lastT: Math.max(...rs.map((r) => r.t)), upcoming: false, reports: new Set(rs.map((r) => r.deviceId)).size, reported: rs.some((r) => r.kind === "help") ? "help" : "packed", confirmed: rs.some((r) => r.status === "confirmed") };
       continue;
     }
     const raw = reportedWait(state, p.id, t, venueId);
     if (raw === undefined) continue;
     const w = p.group === "access" ? Math.min(5, raw) : Math.min(20, raw);
     if (out === places) out = { ...places };
-    const people = new Set(state.reports.filter((r) => r.venueId === venueId && r.placeId === p.id && isQueueKind(r.kind) && r.status !== "dismissed" && r.status !== "unconfirmed" && r.t <= t && t - r.t <= 2 * CONFIRM_WINDOW).map((r) => r.deviceId)).size;
+    const qs = state.reports.filter((r) => r.venueId === venueId && r.placeId === p.id && isQueueKind(r.kind) && r.status !== "dismissed" && r.status !== "unconfirmed" && r.t <= t && t - r.t <= 2 * CONFIRM_WINDOW);
+    const people = new Set(qs.map((r) => r.deviceId)).size;
+    const counts: Record<string, number> = {}; for (const r of qs) counts[r.kind] = (counts[r.kind] ?? 0) + 1;
+    const reported = (Object.entries(counts).sort((a, b) => b[1] - a[1])[0]?.[0] ?? "queue_m") as ReportKind;
     const lastT = Math.max(...state.reports.filter((r) => r.placeId === p.id && r.venueId === venueId && r.t <= t).map((r) => r.t));
     // no headcount: only the wait implied by the reports, and how many people reported
-    out[p.id] = { placeId: p.id, measure: "queue", min: 0, max: 0, mid: 0, reports: Math.max(1, people), wait: { lo: w, mid: w, hi: w }, status: statusForWaitMin(w), source: "reports", trend: "flat", lastT, upcoming: false };
+    out[p.id] = { placeId: p.id, measure: "queue", min: 0, max: 0, mid: 0, reports: Math.max(1, people), reported, confirmed: qs.some((r) => r.status === "confirmed"), wait: { lo: w, mid: w, hi: w }, status: statusForWaitMin(w), source: "reports", trend: "flat", lastT, upcoming: false };
   }
   return out;
 }

@@ -48,8 +48,9 @@ export interface PlaceReading {
   lastT: number;
   /** source "reports": how many people reported (there is no headcount then) */
   reports?: number;
-  /** source "reports" at a stage: the problem people reported (no headcount) */
-  issue?: "packed" | "help";
+  /** source "reports": what most people reported, and whether staff/data/others confirmed it */
+  reported?: import("./crowdReports").ReportKind;
+  confirmed?: boolean;
   /** a later entry exists (e.g. a button forecast still playing out) */
   upcoming: boolean;
 }

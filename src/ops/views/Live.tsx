@@ -286,7 +286,6 @@ export function Live({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
               </Card>
               <div className="flex shrink-0 items-baseline justify-between px-0.5">
                 <h2 className="h-section">{t.attention}</h2>
-                <span className="text-[12px] text-muted">{t.oldestFirst}</span>
               </div>
               {attention.length > 0 && (
                 <AnimatePresence initial={false}>
@@ -326,7 +325,6 @@ export function Live({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
                   <button type="button" onClick={() => setShowQuiet((v) => !v)} aria-expanded={showQuiet} className="flex w-full items-center justify-between gap-2 px-3.5 py-3 text-left">
                     <span>
                       <span className="block text-[13.5px] font-semibold">{t.underControl(quiet.length)}</span>
-                      <span className="block text-[12px] text-muted">{t.underControlHint(ATTENTION_WAIT)}</span>
                     </span>
                     <ChevronDown size={16} className={cx("shrink-0 text-muted transition-transform", showQuiet && "rotate-180")} />
                   </button>
@@ -436,7 +434,7 @@ function DensityPanel({ d, onPick, lang }: { d: LocationDensity; onPick: (facili
             </li>;
           })}
         </ul>
-        <p className="mt-2.5 text-[10px] leading-snug text-muted">{L.note(d)}</p>
+        
       </div>}
     </div>
   );

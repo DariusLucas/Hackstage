@@ -57,7 +57,6 @@ function ModeCard({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
     <Card className="flex items-center gap-3">
       <div className="min-w-0 flex-1">
         <div className="text-[15px] font-bold">{on ? m.modeOn : m.modeOff}</div>
-        <p className="mt-0.5 text-[12.5px] leading-snug text-muted">{m.modeHint}</p>
       </div>
       <button data-testid="manual-mode" role="switch" aria-checked={on} aria-label={m.modeOn} onClick={() => pulse.manual.setMode(!on)} className={cx("flex h-8 w-14 shrink-0 rounded-full p-1 transition-colors", on ? "justify-end bg-neon" : "justify-start bg-surface-3")}>
         <span className="h-6 w-6 rounded-full bg-white shadow" />
@@ -113,7 +112,6 @@ function EventCard({ pulse, places }: { pulse: ReturnType<typeof useOpsPulse>; p
   return (
     <Card>
       <div className="flex items-center gap-2"><Zap size={16} className="text-neon" /><span className="text-[15px] font-bold">{m.eventsTitle}</span></div>
-      <p className="mt-1 text-[12.5px] leading-snug text-muted">{m.eventsHint}</p>
       <div className="mt-3 flex flex-wrap gap-1.5" role="radiogroup">
         {(["set_ended", "gates_open", "headliner_start"] as EventKind[]).map((k) => <button key={k} role="radio" aria-checked={kind === k} onClick={() => { setKind(k); setAnchorId(""); }} className={cx("rounded-lg border px-3 py-1.5 text-[13px] font-semibold", kind === k ? "border-neon bg-neon/10 text-neon" : "border-line-strong text-ink-2 hover:text-ink")}>{m.kinds[k]}</button>)}
       </div>

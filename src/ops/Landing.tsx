@@ -154,9 +154,6 @@ export default function Landing() {
         <motion.div style={{ y: titleY, opacity: titleOpacity }}>
           <p className="text-[14px] font-medium text-stage-soft">Beach, Please! și NIBIRU, Costinești</p>
           <h1 className="display mt-4 text-[clamp(3.4rem,9vw,8rem)] leading-[.86]">Sistemul nervos al festivalului.</h1>
-          <p className="mt-7 max-w-[540px] text-[17px] leading-[1.65] text-ink-2">
-            Pulse vede unde se formează cozile înainte să se vadă din scenă, trimite oamenii proporțional ca să nu apară cozi noi și le spune celor care au raportat când problema a fost rezolvată.
-          </p>
           <div className="mt-9 flex flex-wrap items-center gap-5">
             <Link to="/ops" className="group inline-flex items-center gap-2 rounded-xl bg-neon px-5 py-3.5 text-[14.5px] font-semibold text-on-neon shadow-[0_0_40px_-10px_var(--color-neon)] transition hover:bg-neon-soft">Deschide dashboard-ul <ArrowRight size={16} className="transition-transform group-hover:translate-x-0.5" /></Link>
             <Link to="/p" className="text-[14.5px] text-ink underline decoration-line-strong underline-offset-[6px] hover:decoration-ink">Intră ca participant</Link>
@@ -199,7 +196,6 @@ export default function Landing() {
       <div className="flex flex-col items-start justify-between gap-8 rounded-3xl border border-line bg-gradient-to-br from-navy to-surface p-8 sm:flex-row sm:items-center lg:p-12">
         <div>
           <h2 className="display text-[clamp(2rem,4vw,3.25rem)] leading-[1]">Date reale, fără hardware nou.</h2>
-          <p className="mt-3 max-w-xl text-[15px] leading-relaxed text-ink-2">Locația din aplicație (opt-in, la 3-4 minute) arată unde stau oamenii pe loc lângă un punct de servire. Tranzacțiile de la top-up, Lidl și baruri arată cât de repede sunt serviți. Împreună spun unde se formează coada, iar partenerii primesc doar totaluri pe zone.</p>
         </div>
         <Link to="/ops/simulare" className="inline-flex h-12 shrink-0 items-center gap-2 rounded-xl bg-neon px-5 text-[15px] font-extrabold text-on-neon">Introdu date <ArrowRight size={16} /></Link>
       </div>

@@ -43,7 +43,20 @@ export interface CrowdReportState {
   reports: CrowdReport[];
   /** participant device -> confirmed reports so far */
   confirmed: Record<string, number>;
+  /** participant device -> spins already used from report rewards (kept on disk, so a restart can't lose an earned spin) */
+  spun?: Record<string, number>;
 }
+
+/** Spins earned from confirmed reports that the participant hasn't used yet. */
+export const unusedReportSpins = (state: CrowdReportState, deviceId: string) =>
+  Math.max(0, Math.floor((state.confirmed[deviceId] ?? 0) / REPORTS_PER_SPIN) - (state.spun?.[deviceId] ?? 0));
+
+/**
+ * Dots filled on the "x/3 to a spin" counters. Every screen uses this, so the Report sheet and the home card always agree:
+ * a full row only while the spin those reports earned is still waiting to be used.
+ */
+export const spinDots = (mine: Pick<MyReports, "toward" | "confirmed"> | undefined, spinsAvailable: number) =>
+  !mine ? 0 : mine.toward === 0 && mine.confirmed > 0 && spinsAvailable > 0 ? REPORTS_PER_SPIN : mine.toward;
 
 /** What the app itself thinks about a place right now. */
 export interface PlaceEstimate { band: QueueLevel; waitMin?: number }

@@ -7,7 +7,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Ban, Check, ChevronLeft, Clock3, LifeBuoy, Megaphone, Search, ShieldCheck, Users, Wrench, X } from "lucide-react";
 import type { Lang } from "@shared/types";
 import { manualPlaces, type ManualPlace, type PlaceGroup } from "@shared/engine/manual";
-import { ISSUE_KINDS, QUEUE_KINDS, REPORTS_PER_SPIN, type MyReports, type ReportKind } from "@shared/engine/crowdReports";
+import { ISSUE_KINDS, QUEUE_KINDS, REPORTS_PER_SPIN, spinDots, type MyReports, type ReportKind } from "@shared/engine/crowdReports";
 import { ZONES } from "@shared/venue";
 
 type L4 = Record<Lang, string>;
@@ -86,7 +86,7 @@ export function ReportButton({ lang, onClick, className = "" }: { lang: Lang; on
   </button>;
 }
 
-export function ReportSheet({ lang, staff, nearIds = [], mine, onSend, onClose }: { lang: Lang; staff?: boolean; nearIds?: string[]; mine?: MyReports; onSend: (placeId: string, kind: ReportKind) => Promise<SendResult>; onClose: () => void }) {
+export function ReportSheet({ lang, staff, nearIds = [], mine, spins = 0, onSend, onClose }: { lang: Lang; staff?: boolean; nearIds?: string[]; mine?: MyReports; /** spins waiting to be used */ spins?: number; onSend: (placeId: string, kind: ReportKind) => Promise<SendResult>; onClose: () => void }) {
   const reduce = useReducedMotion();
   const places = useMemo(() => manualPlaces(), []);
   const [placeId, setPlaceId] = useState<string | null>(null);
@@ -135,7 +135,7 @@ export function ReportSheet({ lang, staff, nearIds = [], mine, onSend, onClose }
         {place && !result && <button type="button" aria-label={REPORT_T.where[lang]} onClick={() => { setPlaceId(null); setKind(null); setError(""); }} className="-ml-2 grid h-10 w-10 place-items-center rounded-full hover:bg-surface-2"><ChevronLeft size={20} /></button>}
         <h2 className="display min-w-0 flex-1 truncate py-0.5 text-2xl" style={{ lineHeight: 1.25 }}>{staff ? REPORT_T.staffTitle[lang] : REPORT_T.title[lang]}</h2>
         {staff && <span className="inline-flex items-center gap-1 rounded-full border border-info/50 px-2 py-0.5 text-[11px] font-bold text-info"><ShieldCheck size={12} />Staff</span>}
-        {!staff && progress && !result && <Progress lang={lang} mine={progress} compact />}
+        {!staff && progress && !result && <Progress lang={lang} mine={progress} spins={spins} compact />}
         <button type="button" aria-label={REPORT_T.close[lang]} className="grid h-11 w-11 place-items-center rounded-full hover:bg-surface-2" onClick={onClose}><X /></button>
       </header>
 
@@ -146,7 +146,7 @@ export function ReportSheet({ lang, staff, nearIds = [], mine, onSend, onClose }
             <b className="mt-3 text-[18px]">{staff ? REPORT_T.staffSent[lang] : REPORT_T.sent[lang]}</b>
             <span className="mt-1 text-[13px] text-muted">{placeLabel(place, lang)} · {kind ? reportKindLabel(kind, lang) : ""}</span>
           </div>
-          {!staff && progress && <Progress lang={lang} mine={progress} />}
+          {!staff && progress && <Progress lang={lang} mine={progress} spins={spins} />}
           <div className="mt-4 grid grid-cols-2 gap-2">
             <button type="button" onClick={again} className="min-h-12 rounded-xl border border-line-strong font-semibold hover:bg-surface-2">{REPORT_T.again[lang]}</button>
             <button type="button" onClick={onClose} className="min-h-12 rounded-xl bg-neon font-extrabold text-on-neon">{REPORT_T.done[lang]}</button>
@@ -177,8 +177,8 @@ export function ReportSheet({ lang, staff, nearIds = [], mine, onSend, onClose }
 }
 
 /** "2/3 confirmed" with three dots; a full row means a spin was just unlocked. */
-export function Progress({ lang, mine, compact }: { lang: Lang; mine: MyReports; compact?: boolean }) {
-  const filled = mine.toward === 0 && mine.confirmed > 0 ? REPORTS_PER_SPIN : mine.toward;
+export function Progress({ lang, mine, spins, compact }: { lang: Lang; mine: MyReports; spins: number; compact?: boolean }) {
+  const filled = spinDots(mine, spins);
   const dots = <span className="flex gap-1">{Array.from({ length: REPORTS_PER_SPIN }, (_, i) => <i key={i} className={`h-2 w-2 rounded-full ${i < filled ? "bg-neon" : "bg-surface-3"}`} />)}</span>;
   if (compact) return <span data-testid="report-progress" className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-line px-2 py-1 text-[11px] font-semibold text-ink-2">{dots}{filled}/{REPORTS_PER_SPIN}</span>;
   return <div data-testid="report-progress" className="rounded-xl border border-line bg-surface-2/60 px-3 py-2.5">

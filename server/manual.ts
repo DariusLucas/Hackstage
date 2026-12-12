@@ -36,7 +36,7 @@ export function loadCrowd(): CrowdReportState {
   try {
     if (!existsSync(reportsFile)) return createCrowdReports();
     const raw = JSON.parse(readFileSync(reportsFile, "utf8")) as Partial<CrowdReportState>;
-    return { reports: Array.isArray(raw.reports) ? raw.reports : [], confirmed: raw.confirmed ?? {} };
+    return { reports: Array.isArray(raw.reports) ? raw.reports : [], confirmed: raw.confirmed ?? {}, spun: raw.spun ?? {} };
   } catch (error) {
     console.warn("[crowd] could not read", reportsFile, error);
     return createCrowdReports();
@@ -47,7 +47,8 @@ let crowdTimer: NodeJS.Timeout | undefined;
 let lastSig = "";
 /** Debounced, and only when something changed (new report or a status change). */
 export function saveCrowd(state: CrowdReportState) {
-  const sig = `${state.reports.length}:${state.reports.filter((r) => r.status !== "pending").length}:${state.reports.at(-1)?.id ?? ""}`;
+  const spun = Object.values(state.spun ?? {}).reduce((a, b) => a + b, 0);
+  const sig = `${state.reports.length}:${state.reports.filter((r) => r.status !== "pending").length}:${state.reports.at(-1)?.id ?? ""}:${spun}`;
   if (sig === lastSig) return;
   lastSig = sig;
   clearTimeout(crowdTimer);

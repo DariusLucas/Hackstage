@@ -15,7 +15,7 @@ const FRAME_W = SCREEN_W + BEZEL_SIDE * 2, FRAME_H = SCREEN_H + BEZEL_TOP + BEZE
 const SHELL_CHROME_Y = 128;
 
 function useViewport() {
-  const read = () => ({ h: window.innerHeight });
+  const read = () => ({ h: window.innerHeight, w: window.innerWidth });
   const [vp, setVp] = useState(read);
   useEffect(() => { const on = () => setVp(read()); window.addEventListener("resize", on); return () => window.removeEventListener("resize", on); }, []);
   return vp;
@@ -141,23 +141,8 @@ export function DemoPanel({ pulse, close }: { pulse: ReturnType<typeof useOpsPul
   const panelH = Math.max(580, vp.h - SHELL_CHROME_Y);
   const scale = Math.min(1, (panelH - 24 - 40) / FRAME_H);
 
-  return (
-    <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1.15fr)] gap-4" style={{ height: panelH }}>
-      <div className="flex min-h-0 flex-col gap-3">
-        {controls}
-        {eventLog(16)}
-      </div>
-
-      <Card className="flex min-h-0 flex-col items-center p-3">
-        <div className="mb-2 flex w-full items-baseline justify-between gap-6">
-          <Eyebrow>Telefon · /p</Eyebrow>
-          <span className="font-mono text-[10.5px] text-muted">date simulate</span>
-        </div>
-        <PhoneFrame scale={scale} />
-      </Card>
-
-      <div className="flex min-h-0 flex-col gap-3">
-        <div className="grid grid-cols-3 divide-x divide-line rounded-lg border border-line bg-surface py-3">
+  const stats = (
+        <div className="grid grid-cols-3 divide-x divide-line panel rounded-xl border border-line py-3">
           <div className="px-3.5">
             <Eyebrow>Raportări / min</Eyebrow>
             <div className="mt-1 whitespace-nowrap font-mono text-[20px] font-semibold leading-none tabular-nums">
@@ -181,6 +166,8 @@ export function DemoPanel({ pulse, close }: { pulse: ReturnType<typeof useOpsPul
           </div>
         </div>
 
+  );
+  const feed = (
         <Card className="flex min-h-0 flex-1 flex-col p-3.5">
           <div className="flex items-center justify-between border-b border-line pb-2.5">
             <h2 className="h-section">Feed live</h2>
@@ -189,14 +176,45 @@ export function DemoPanel({ pulse, close }: { pulse: ReturnType<typeof useOpsPul
             </span>
           </div>
           <div className="mt-1 min-h-0 flex-1 overflow-y-auto">
-            {w.recentFeed.slice(0, 24).map((x) => (
-              <div key={x.id} className="flex gap-2 border-b border-line py-2 text-xs leading-4">
+            {w.recentFeed.slice(0, 24).map((x, i) => (
+              // report ids can repeat once the engine trims old reports, so the position is part of the key
+              <div key={`${x.id}-${i}`} className="flex gap-2 border-b border-line py-2 text-xs leading-4">
                 <span className="shrink-0 font-mono text-muted">{formatClock(x.at)} ·</span>
                 <span className="min-w-0 truncate text-ink-2">{x.text}</span>
               </div>
             ))}
           </div>
         </Card>
+  );
+
+  // Phones and small tablets: stack the controls, stats and feeds; the phone preview is skipped (you are on one).
+  if (vp.w < 1024) return (
+    <div className="flex flex-col gap-3 pb-4">
+      {controls}
+      {stats}
+      <div className="flex max-h-72">{eventLog(8)}</div>
+      <div className="flex h-[420px]">{feed}</div>
+    </div>
+  );
+
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1.15fr)] gap-4" style={{ height: panelH }}>
+      <div className="flex min-h-0 flex-col gap-3">
+        {controls}
+        {eventLog(16)}
+      </div>
+
+      <Card className="flex min-h-0 flex-col items-center p-3">
+        <div className="mb-2 flex w-full items-baseline justify-between gap-6">
+          <Eyebrow>Telefon · /p</Eyebrow>
+          <span className="font-mono text-[10.5px] text-muted">date simulate</span>
+        </div>
+        <PhoneFrame scale={scale} />
+      </Card>
+
+      <div className="flex min-h-0 flex-col gap-3">
+        {stats}
+        {feed}
       </div>
     </div>
   );

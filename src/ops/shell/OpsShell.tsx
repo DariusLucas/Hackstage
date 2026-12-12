@@ -5,6 +5,8 @@ import { Activity, AlertTriangle, BadgeCheck, CloudRain, Disc3, Menu, Play, QrCo
 import { QRCodeSVG } from "qrcode.react";
 import { formatClock } from "@shared/time";
 import { LINEUP, VENUES, VENUE_IDS } from "@shared/venue";
+import type { VenueId } from "@shared/types";
+import { NumberTicker } from "@/components/magicui/number-ticker";
 import { useVenue } from "@/lib/useVenue";
 import { PulseMark } from "@/ui/Logo";
 import { createMockWorld } from "../dev/mock";
@@ -21,27 +23,44 @@ import { DemoPanel } from "../views/Demo";
 import { useDemoHotkeys } from "../kit/demoHotkeys";
 import { HeartbeatProvider, useHeartbeat } from "../kit/heartbeat";
 import { SeriesProvider, useSeries } from "../kit/series";
-import { CountUp } from "../kit/CountUp";
 import { EcgLine } from "../kit/EcgLine";
-import type { CountFormat } from "../kit/CountUp";
 
 const nav = [
-  ["/ops", "LIVE", Radio, "Live"],
-  ["/ops/incidente", "INCIDENTE", AlertTriangle, "Incidente"],
-  ["/ops/planb", "PLAN B", CloudRain, "Plan B"],
+  ["/ops", "Live", Radio, "Live"],
+  ["/ops/incidente", "Incidente", AlertTriangle, "Incidente"],
+  ["/ops/planb", "Plan B", CloudRain, "Plan B"],
   ["/ops/ab", "A/B", Activity, "Simulare A/B"],
-  ["/ops/roata", "ROATĂ", Disc3, "Roata Pulse"],
-  ["/ops/raport", "RAPORT", BadgeCheck, "Raport"],
-  ["/ops/demo", "DEMO", Play, "Regie demo"],
+  ["/ops/roata", "Roată", Disc3, "Roata Pulse"],
+  ["/ops/raport", "Raport", BadgeCheck, "Raport"],
+  ["/ops/demo", "Demo", Play, "Regie demo"],
 ] as const;
 
-function StatChip({ label, value, format = "int", seriesKey }: { label: string; value: number; format?: CountFormat; seriesKey?: string }) {
+const spring = { type: "spring", stiffness: 420, damping: 36 } as const;
+
+function StatChip({ label, value, decimals = 0, suffix = "", seriesKey }: { label: string; value: number; decimals?: number; suffix?: string; seriesKey?: string }) {
   const series = useSeries(seriesKey ?? label, value, 60);
   void series; // keeps shared client ring buffer sampled across ops views
   return (
     <div className="border-l border-line pl-3">
       <Eyebrow>{label}</Eyebrow>
-      <div className="mt-0.5 font-mono text-[14px] font-semibold leading-none"><CountUp value={value} format={format} /></div>
+      <div className="mt-0.5 font-mono text-[15px] font-semibold leading-none"><NumberTicker value={value} decimalPlaces={decimals} />{suffix}</div>
+    </div>
+  );
+}
+
+/** Beach, Please! / NIBIRU switch with a sliding pill. */
+function VenueSwitch({ venue, onPick, compact = false }: { venue: VenueId; onPick: (id: VenueId) => void; compact?: boolean }) {
+  return (
+    <div role="radiogroup" aria-label="Layout" className="relative flex rounded-lg border border-line-strong bg-surface/60 p-0.5">
+      {VENUE_IDS.map((id) => {
+        const on = venue === id;
+        return (
+          <button key={id} role="radio" aria-checked={on} onClick={() => onPick(id)} className={cx("relative z-0 whitespace-nowrap rounded-md font-semibold transition-colors", compact ? "px-1.5 py-1 text-[11px]" : "px-3 py-1 text-[12.5px]", on ? "text-on-neon" : "text-ink-2 hover:text-ink")}>
+            {on && <motion.span layoutId={compact ? "venue-pill-m" : "venue-pill"} transition={spring} className="absolute inset-0 -z-10 rounded-md bg-neon shadow-[0_0_18px_-6px_var(--color-neon)]" />}
+            {VENUES[id].name}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -57,6 +76,8 @@ function OpsShellContent({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
   const reduce = useReducedMotion();
   const [hour, minute] = formatClock(w.clock.t).split(":");
   const openCount = w.clusters.filter((c) => c.status !== "resolved").length;
+  const path = location.pathname.replace(/\/$/, "") || "/ops";
+  const isActive = (to: string) => (to === "/ops" ? path === "/ops" : path.startsWith(to));
 
   useEffect(() => { const id = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(id); }, []);
   useDemoHotkeys({ demo: pulse.demo, clockT: w.clock.t, format: formatClock, artist: w.nextWave?.artist ?? (LINEUP.find((s) => s.id === "m2")?.artist ?? ""), simFeed: w.feed === "sim", togglePanel: () => setFloating((v) => !v) });
@@ -64,103 +85,121 @@ function OpsShellContent({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
   // keep activeDevices series sampled even while header stays compact
   useSeries("activeDevices", w.stats.activeDevices, 60);
 
+  const mark = (
+    <motion.span key={beat} className="block" animate={reduce ? { scale: 1 } : { scale: [1, 1.08, 1], filter: ["drop-shadow(0 0 0 transparent)", "drop-shadow(0 0 9px var(--color-neon))", "drop-shadow(0 0 0 transparent)"] }} transition={{ duration: .42 }}>
+      <PulseMark size={30} />
+    </motion.span>
+  );
+  const incidentBadge = (to: string) => to === "/ops/incidente" && openCount > 0 && (
+    <span className="absolute -right-2.5 -top-1.5 rounded-full bg-warn px-1 font-mono text-[9px] font-bold leading-[14px] text-bg">{openCount}</span>
+  );
+  const clock = (
+    <div className="flex items-baseline gap-1.5">
+      <div className="font-display text-[22px] leading-none tracking-wide tabular-nums sm:text-[26px] lg:text-[30px]">
+        <AnimatedValue>{hour}<motion.span animate={reduce ? { opacity: 1 } : { opacity: beat % 2 ? .35 : 1 }}>:</motion.span>{minute}</AnimatedValue>
+      </div>
+      <span className="label-mono hidden sm:inline">×{w.clock.speed}</span>
+    </div>
+  );
+  const feedChip = (
+    <span className={cx("flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-semibold", w.feed === "sim" ? "border-warn/40 bg-warn/10 text-warn" : "border-neon/30 bg-neon/5 text-neon")}>
+      {w.feed === "sim" ? <WifiOff size={11} /> : <motion.i key={beat} initial={{ opacity: .35, scale: .7 }} animate={{ opacity: 1, scale: 1 }} className="h-1.5 w-1.5 rounded-full bg-neon" />}
+      {w.feed === "sim" ? "Sim" : "Live"}
+    </span>
+  );
+  const qrButton = (
+    <button
+      type="button"
+      onClick={() => setQrOpen((v) => !v)}
+      aria-expanded={qrOpen}
+      aria-label="Cod QR pentru telefoane"
+      className={cx("inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 font-mono text-[11px] transition-colors", qrOpen ? "border-neon/60 bg-neon/10 text-neon" : "border-line-strong bg-surface/60 text-ink-2 hover:text-ink")}
+    >
+      <QrCode size={14} />
+      <span>{w.stats.humanDevices}</span>
+    </button>
+  );
+
   return (
-    <div className="min-h-screen min-w-[1024px] bg-bg text-ink">
-      <aside className="fixed inset-y-0 left-0 z-30 flex w-[84px] flex-col items-center border-r border-line bg-surface py-3">
-        <Link to="/ops" className="mb-4" aria-label="Pulse Live">
-          <motion.span key={beat} animate={reduce ? { scale: 1 } : { scale: [1, 1.08, 1], filter: ["drop-shadow(0 0 0 transparent)", "drop-shadow(0 0 9px var(--color-neon))", "drop-shadow(0 0 0 transparent)"] }} transition={{ duration: .42 }}>
-            <PulseMark size={34} />
-          </motion.span>
-        </Link>
-        {nav.map(([to, label, Icon, title]) => (
-          <NavLink key={to} to={to} end={to === "/ops"} title={title} className={({ isActive }) => cx("relative mb-1 flex h-[60px] w-full flex-col items-center justify-center gap-1 px-1 text-muted transition hover:bg-surface-2 hover:text-ink", isActive && "bg-surface-3 text-neon")}>
-            <div className="relative">
-              <Icon size={18} />
-              {to === "/ops/incidente" && openCount > 0 && (
-                <span className="absolute -right-2.5 -top-1.5 rounded-full bg-surface-2 px-1 font-mono text-[9px] font-semibold leading-[14px] text-warn ring-1 ring-line-strong">{openCount}</span>
-              )}
-            </div>
-            <span className="text-[9px] font-bold tracking-wide">{label}</span>
-            {location.pathname === to && (
-              <motion.span layoutId="ops-active-rail" className="absolute inset-y-0 left-0 w-[3px] rounded-r bg-neon shadow-[var(--glow-neon)]" transition={{ type: "spring", stiffness: 380, damping: 34, duration: reduce ? 0 : undefined }} />
-            )}
-          </NavLink>
-        ))}
-        <button onClick={() => setFloating((v) => !v)} title="Regie demo (D)" aria-label="Deschide regie demo" className={cx("mt-auto rounded-md border p-2 transition-colors", floating ? "border-neon/60 bg-neon/10 text-neon" : "border-line text-muted hover:text-ink")}>
+    <div className="relative min-h-screen bg-bg text-ink">
+      <div className="night-haze" aria-hidden />
+
+      {/* desktop rail */}
+      <aside className="glass fixed inset-y-0 left-0 z-30 hidden w-[88px] flex-col items-center border-r border-line py-3 lg:flex">
+        <Link to="/ops" className="mb-5 mt-1" aria-label="Pulse Live">{mark}</Link>
+        <nav className="flex w-full flex-col items-center gap-1 px-2">
+          {nav.map(([to, label, Icon, title]) => {
+            const active = isActive(to);
+            return (
+              <NavLink key={to} to={to} end={to === "/ops"} title={title} className={cx("relative flex h-[58px] w-full flex-col items-center justify-center gap-1 rounded-xl text-muted transition-colors hover:text-ink", active && "text-neon")}>
+                {active && <motion.span layoutId="ops-rail-pill" transition={reduce ? { duration: 0 } : spring} className="absolute inset-0 -z-10 rounded-xl bg-neon/[.07] ring-1 ring-neon/30" />}
+                <div className="relative"><Icon size={18} />{incidentBadge(to)}</div>
+                <span className="text-[10.5px] font-semibold">{label}</span>
+              </NavLink>
+            );
+          })}
+        </nav>
+        <button onClick={() => setFloating((v) => !v)} title="Regie demo (D)" aria-label="Deschide regie demo" className={cx("mt-auto rounded-lg border p-2 transition-colors", floating ? "border-neon/60 bg-neon/10 text-neon" : "border-line text-muted hover:text-ink")}>
           <Menu size={17} />
         </button>
       </aside>
 
-      <header className="fixed left-[84px] right-0 top-0 z-20 flex h-14 items-center gap-4 border-b border-line bg-bg/95 px-5 backdrop-blur">
-        <div className="flex items-center gap-2 leading-tight">
-          <div role="radiogroup" aria-label="Layout" className="flex overflow-hidden rounded-md border border-line-strong">
-            {VENUE_IDS.map((id) => <button key={id} role="radio" aria-checked={venue === id} onClick={() => pulse.setVenue(id)} className={cx("px-2.5 py-[3px] text-[12px] font-bold transition-colors", venue === id ? "bg-neon text-on-neon" : "text-muted hover:text-ink")}>{VENUES[id].name}</button>)}
-          </div>
-          <span className="text-[12px] text-muted">{VENUES[venue].tagline.ro}</span>
+      {/* top bar */}
+      <header className="glass fixed left-0 right-0 top-0 z-20 flex h-14 items-center gap-2 border-b sm:gap-3 border-line px-3 lg:left-[88px] lg:gap-4 lg:px-5">
+        <Link to="/ops" className="lg:hidden" aria-label="Pulse Live">{mark}</Link>
+        <div className="hidden items-center gap-3 lg:flex">
+          <VenueSwitch venue={venue} onPick={(id) => pulse.setVenue(id)} />
+          <span className="text-[12.5px] text-muted">{VENUES[venue].tagline.ro}</span>
         </div>
+        <div className="lg:hidden" title={VENUES[venue].name}><VenueSwitch compact venue={venue} onPick={(id) => pulse.setVenue(id)} /></div>
 
-        <div className="ml-auto flex items-center gap-4">
-          <div className="flex items-baseline gap-2">
-            <div className="font-mono text-[22px] font-semibold leading-none tabular-nums">
-              <AnimatedValue>{hour}<motion.span animate={reduce ? { opacity: 1 } : { opacity: beat % 2 ? .35 : 1 }}>:</motion.span>{minute}</AnimatedValue>
-            </div>
-            <span className="label-mono">×{w.clock.speed}</span>
-          </div>
-
-          <span className={cx("flex items-center gap-1.5 rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[.04em]", w.feed === "sim" ? "border-warn/40 bg-warn/10 text-warn" : "border-neon/30 bg-neon/5 text-neon")}>
-            {w.feed === "sim" ? <WifiOff size={11} /> : <motion.i key={beat} initial={{ opacity: .35, scale: .7 }} animate={{ opacity: 1, scale: 1 }} className="h-1.5 w-1.5 rounded-full bg-neon" />}
-            {w.feed === "sim" ? "SIM" : "LIVE"}
-          </span>
-
-          <div className="hidden items-center gap-3 lg:flex">
+        <div className="ml-auto flex items-center gap-2.5 lg:gap-4">
+          {clock}
+          <span className="hidden sm:inline-flex">{feedChip}</span>
+          <i aria-label={w.feed === "sim" ? "Sim" : "Live"} className={cx("h-2 w-2 rounded-full sm:hidden", w.feed === "sim" ? "bg-warn" : "bg-neon animate-live")} />
+          <div className="hidden items-center gap-3 xl:flex">
             <StatChip label="Rapoarte/min" value={w.stats.reportsPerMin} seriesKey="reportsPerMin" />
-            <StatChip label="Validat" value={w.stats.validatedPct} format="pct1" seriesKey="validatedPct" />
+            <StatChip label="Validat" value={w.stats.validatedPct} decimals={1} suffix="%" seriesKey="validatedPct" />
           </div>
-
-          <button
-            type="button"
-            onClick={() => setQrOpen((v) => !v)}
-            aria-expanded={qrOpen}
-            className={cx("inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 font-mono text-[11px] transition-colors", qrOpen ? "border-neon/60 bg-neon/10 text-neon" : "border-line-strong bg-surface text-ink-2 hover:text-ink")}
-          >
-            <QrCode size={14} />
-            <span>QR · {w.stats.humanDevices}</span>
-          </button>
-
-          <span className="border-l border-line pl-3 label-mono" title={pulse.aiEnabled ? "Rezumatele sunt scrise de AI" : "Fără cheie AI: rezumatele folosesc șabloane"}>
+          {qrButton}
+          <span className="hidden border-l border-line pl-3 label-mono lg:inline" title={pulse.aiEnabled ? "Rezumatele sunt scrise de AI" : "Fără cheie AI: rezumatele folosesc șabloane"}>
             {pulse.aiEnabled ? "AI activ" : "Șabloane"}
           </span>
+          <button onClick={() => setFloating((v) => !v)} aria-label="Deschide regie demo" className={cx("rounded-lg border p-1.5 lg:hidden", floating ? "border-neon/60 bg-neon/10 text-neon" : "border-line text-muted")}>
+            <Menu size={16} />
+          </button>
         </div>
       </header>
 
       <AnimatePresence>
         {qrOpen && (
           <motion.div
-            initial={reduce ? false : { opacity: 0, y: -6, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
+            initial={reduce ? false : { opacity: 0, y: -8, scale: 0.96, rotateX: -12 }}
+            animate={{ opacity: 1, y: 0, scale: 1, rotateX: 0 }}
             exit={{ opacity: 0, y: -4, scale: 0.98 }}
-            transition={{ duration: reduce ? 0 : 0.16 }}
-            className="fixed right-5 top-16 z-50 w-[228px] rounded-xl border border-line-strong bg-surface p-3.5 shadow-2xl"
+            transition={reduce ? { duration: 0 } : spring}
+            style={{ transformPerspective: 800, transformOrigin: "top right" }}
+            className="fixed right-3 top-16 z-50 w-[236px] rounded-2xl border border-line-strong bg-surface p-3.5 shadow-2xl lg:right-5"
           >
             <div className="mb-2 flex items-center justify-between">
-              <span className="label-mono">QR juriu · /p</span>
+              <span className="label-mono">Telefoane · /p</span>
               <button type="button" onClick={() => setQrOpen(false)} aria-label="Închide QR" className="text-muted hover:text-ink">
                 <X size={14} />
               </button>
             </div>
-            <div className="rounded-md bg-white p-2.5">
+            <div className="rounded-lg bg-white p-2.5">
               <QRCodeSVG value={`${pulse.publicUrl}/p`} size={184} className="h-auto w-full" />
             </div>
-            <div className="mt-2.5 text-[12.5px] font-semibold leading-tight text-ink">Scanează și intră în demo</div>
-            <div className="mt-0.5 font-mono text-[10.5px] text-muted">
+            <div className="mt-2.5 text-[13px] font-semibold leading-tight text-ink">Scanează și intră în demo</div>
+            <div className="mt-0.5 text-[11.5px] text-muted">
               {w.stats.humanDevices} {w.stats.humanDevices === 1 ? "telefon conectat" : "telefoane conectate"}
             </div>
           </motion.div>
         )}
       </AnimatePresence>
 
-      <main className="ml-[84px] pt-14">
-        <div className="px-5 py-3">
+      <main className="relative z-[1] pb-[calc(84px+env(safe-area-inset-bottom))] pt-14 lg:ml-[88px] lg:pb-0">
+        <div className="px-3 py-3 lg:px-5">
           {!pulse.ready || !w ? (
             <div className="flex min-h-[50vh] flex-col items-center justify-center">
               <Eyebrow>Sincronizare date operaționale</Eyebrow>
@@ -168,7 +207,7 @@ function OpsShellContent({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
             </div>
           ) : (
             <AnimatePresence mode="wait" initial={false}>
-              <motion.div key={location.pathname} initial={reduce ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: reduce ? 0 : .22 }}>
+              <motion.div key={location.pathname} initial={reduce ? false : { opacity: 0, y: 10, filter: "blur(6px)" }} animate={{ opacity: 1, y: 0, filter: "blur(0px)" }} exit={reduce ? undefined : { opacity: 0, filter: "blur(4px)" }} transition={{ duration: reduce ? 0 : .26, ease: [0.16, 1, 0.3, 1] }}>
                 <Routes location={location}>
                   <Route index element={<Live pulse={pulse} />} />
                   <Route path="incidente" element={<Incidents pulse={pulse} />} />
@@ -182,17 +221,41 @@ function OpsShellContent({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
               </motion.div>
             </AnimatePresence>
           )}
-          <footer className={location.pathname.replace(/\/$/, "") === "/ops" ? "hidden" : "mt-8 border-t border-line py-3 text-center text-[10px] text-muted"}>
-            PULSE OPS · {new Date(now).toLocaleDateString("ro-RO")} · Simte · Decide · Acționează · Închide bucla
+          <footer className={path === "/ops" ? "hidden" : "mt-8 border-t border-line py-3 text-center text-[11px] text-muted"}>
+            Pulse Ops, {new Date(now).toLocaleDateString("ro-RO")}. Simte, decide, acționează, închide bucla.
           </footer>
         </div>
       </main>
 
-      {floating && location.pathname.startsWith("/ops") && location.pathname !== "/ops/demo" && (
-        <div className="fixed bottom-5 right-5 z-50 w-[410px] max-w-[calc(100vw-100px)]">
-          <DemoPanel pulse={pulse} close={() => setFloating(false)} />
+      {/* phone & tablet tab bar */}
+      <nav aria-label="Secțiuni" className="glass fixed inset-x-0 bottom-0 z-30 border-t border-line pb-[env(safe-area-inset-bottom)] lg:hidden">
+        <div className="grid grid-cols-7">
+          {nav.map(([to, label, Icon, title]) => {
+            const active = isActive(to);
+            return (
+              <NavLink key={to} to={to} end={to === "/ops"} aria-label={title} className={cx("relative flex h-[64px] flex-col items-center justify-center gap-1 text-muted", active && "text-neon")}>
+                {active && <motion.span layoutId="ops-tab-pill" transition={reduce ? { duration: 0 } : spring} className="absolute inset-x-1.5 inset-y-2 -z-10 rounded-xl bg-neon/[.08] ring-1 ring-neon/25" />}
+                <div className="relative"><Icon size={19} />{incidentBadge(to)}</div>
+                <span className="text-[10px] font-semibold leading-none">{label}</span>
+              </NavLink>
+            );
+          })}
         </div>
-      )}
+      </nav>
+
+      <AnimatePresence>
+        {floating && location.pathname.startsWith("/ops") && location.pathname !== "/ops/demo" && (
+          <motion.div
+            initial={reduce ? false : { opacity: 0, y: 24, scale: .97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 16 }}
+            transition={reduce ? { duration: 0 } : spring}
+            className="fixed inset-x-3 bottom-[calc(76px+env(safe-area-inset-bottom))] z-50 max-h-[70dvh] overflow-y-auto lg:inset-x-auto lg:bottom-5 lg:right-5 lg:w-[410px]"
+          >
+            <DemoPanel pulse={pulse} close={() => setFloating(false)} />
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

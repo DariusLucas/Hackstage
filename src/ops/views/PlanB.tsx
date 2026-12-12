@@ -43,9 +43,9 @@ export function PlanB({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
 
   return (
     <div className="grid grid-cols-12 gap-4 pb-6">
-      <div className="col-span-4 space-y-3">
+      <div className="col-span-12 lg:col-span-4 space-y-3">
         <div className="flex items-baseline justify-between">
-          <h1 className="display text-[32px] leading-none">Plan B</h1>
+          <h1 className="display text-[32px] leading-none lg:text-[40px]">Plan B</h1>
           <span className="font-mono text-[11px] text-muted">scenarii operaționale</span>
         </div>
 
@@ -135,7 +135,7 @@ export function PlanB({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
         </Card>
       </div>
 
-      <div className="col-span-8 space-y-3">
+      <div className="col-span-12 lg:col-span-8 space-y-3">
         {!plan ? (
           <Card className="flex min-h-[72vh] flex-col items-center justify-center text-center">
             <h2 className="display text-3xl">Pregătește scenariul</h2>
@@ -167,7 +167,7 @@ export function PlanB({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
               </div>
 
               {/* Unified 4-column ticket bar instead of 4 nested cards */}
-              <div className="mt-4 grid grid-cols-4 divide-x divide-line rounded-md border border-line bg-surface-2">
+              <div className="mt-4 grid grid-cols-2 gap-y-3 lg:grid-cols-4 lg:gap-y-0 lg:divide-x divide-line rounded-md border border-line bg-surface-2">
                 {plan.affected.map((a) => (
                   <div key={a.ticket} className="p-2.5">
                     <Eyebrow>{a.ticket}</Eyebrow>

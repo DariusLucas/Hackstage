@@ -55,10 +55,10 @@ export function Incidents({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) 
     <div className="space-y-3">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex items-baseline gap-3">
-          <h1 className="display text-[32px] leading-none">Incidente</h1>
+          <h1 className="display text-[32px] leading-none lg:text-[40px]">Incidente</h1>
           <span className="font-mono text-xs text-muted">{all.length} semnale grupate</span>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
           <div className="flex overflow-hidden rounded-md border border-line-strong bg-surface">
             <button type="button" onClick={() => setTab("register")} className={cx("px-3 py-1.5 font-mono text-[11px] transition-colors", tab === "register" ? "bg-surface-3 font-semibold text-ink" : "text-muted hover:text-ink")}>
               Registru
@@ -68,13 +68,13 @@ export function Incidents({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) 
             </button>
           </div>
           {tab === "register" && (
-            <div className="flex overflow-hidden rounded-md border border-line-strong">
+            <div className="flex max-w-full overflow-x-auto rounded-md border border-line-strong">
               {filters.map((f) => (
                 <button
                   key={f}
                   type="button"
                   onClick={() => setFilter(f)}
-                  className={cx("border-l border-line-strong px-3 py-1.5 font-mono text-[11px] transition-colors first:border-l-0", filter === f ? "bg-ink text-bg font-semibold" : "text-muted hover:text-ink")}
+                  className={cx("shrink-0 whitespace-nowrap border-l border-line-strong px-3 py-1.5 font-mono text-[11px] transition-colors first:border-l-0", filter === f ? "bg-ink text-bg font-semibold" : "text-muted hover:text-ink")}
                 >
                   {f === "toate" ? "Toate" : f === "deschise" ? "Deschise" : f === "rezolvate" ? "Rezolvate" : kindRo[f]}
                 </button>
@@ -85,7 +85,7 @@ export function Incidents({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) 
       </header>
 
       {/* Single Horizontal KPI Strip */}
-      <div className="grid grid-cols-4 divide-x divide-line rounded-lg border border-line bg-surface py-3">
+      <div className="grid grid-cols-2 gap-y-3 lg:grid-cols-4 lg:gap-y-0 lg:divide-x divide-line panel rounded-xl border border-line py-3">
         {[
           { label: "Deschise", value: open, format: "int" as const, note: "incidente active" },
           { label: "Rezolvate", value: resolved, format: "int" as const, note: "închise în buclă" },
@@ -106,7 +106,7 @@ export function Incidents({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) 
 
       {tab === "analytics" ? (
         <div className="grid grid-cols-12 gap-3">
-          <Card className="col-span-4 h-[290px] p-3.5">
+          <Card className="col-span-12 lg:col-span-4 h-[290px] p-3.5">
             <h2 className="h-section">Incidente per punct</h2>
             <p className="mt-0.5 text-[11px] text-muted">Culoarea indică așteptarea curentă</p>
             <div className="mt-2 h-[215px]">
@@ -129,7 +129,7 @@ export function Incidents({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) 
             </div>
           </Card>
 
-          <Card className="col-span-3 h-[290px] p-3.5">
+          <Card className="col-span-12 lg:col-span-3 h-[290px] p-3.5">
             <h2 className="h-section">Timp până la rezolvare</h2>
             <p className="mt-0.5 text-[11px] text-muted">Distribuție în minute</p>
             <div className="mt-2 h-[215px]">
@@ -145,7 +145,7 @@ export function Incidents({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) 
             </div>
           </Card>
 
-          <Card className="col-span-5 h-[290px] p-3.5">
+          <Card className="col-span-12 lg:col-span-5 h-[290px] p-3.5">
             <div className="flex items-baseline justify-between">
               <h2 className="h-section">Fluxul semnalelor</h2>
               <span className="font-mono text-[10px] text-muted">mix surse și rezolvare</span>
@@ -155,7 +155,7 @@ export function Incidents({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) 
         </div>
       ) : (
         <div className="grid grid-cols-12 gap-3">
-          <Card className={cx(active ? "col-span-8" : "col-span-12", "min-h-[340px] overflow-hidden p-0")}>
+          <Card className={cx(active ? "col-span-12 lg:col-span-8" : "col-span-12", "min-h-[340px] overflow-hidden p-0")}>
             <div className="flex items-center justify-between border-b border-line px-4 py-3">
               <div className="flex items-baseline gap-2.5">
                 <h2 className="h-section">Registru complet</h2>
@@ -164,7 +164,7 @@ export function Incidents({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) 
               {!active && list.length > 0 && <span className="font-mono text-[11px] text-muted">Click pe un rând pentru detalii</span>}
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-[11.5px]">
+              <table className="w-full min-w-[640px] text-left text-[11.5px]">
                 <thead className="label-mono border-b border-line bg-surface-2/50">
                   <tr>
                     {["Severitate", "Punct", "Tip", "Raportări", "Deschis", "Echipă", "Rezolvare", "Status", "Tendință"].map((x) => (
@@ -219,7 +219,7 @@ export function Incidents({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) 
           </Card>
 
           {active && (
-            <aside className="col-span-4">
+            <aside className="col-span-12 lg:col-span-4">
               <div className="sticky top-16">
                 <div className="mb-2 flex items-center justify-between px-0.5">
                   <span className="label-mono">Detaliu incident</span>

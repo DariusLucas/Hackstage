@@ -41,10 +41,10 @@ export const copy = {
 
 
 const extraCopy = {
-  ro: { ended: "VAL ÎN DESFĂȘURARE · SCENA MARE", endedAgo: "ACUM {n} MIN", endedHint: "Pulse îți arată unde e liber.", spinLeftShort: "Încă {n} până la un spin", free: "liber", seeAll: "Vezi toate ({n})" },
-  en: { ended: "WAVE IN PROGRESS · MAIN STAGE", endedAgo: "{n} MIN AGO", endedHint: "Pulse shows you where it’s clear.", spinLeftShort: "{n} more until a spin", free: "clear", seeAll: "See all ({n})" },
-  bg: { ended: "ВЪЛНАТА ПРОДЪЛЖАВА · ГЛАВНА СЦЕНА", endedAgo: "ПРЕДИ {n} МИН", endedHint: "Pulse показва къде има място.", spinLeftShort: "Още {n} до завъртане", free: "свободно", seeAll: "Виж всички ({n})" },
-  hu: { ended: "HULLÁM FOLYAMATBAN · NAGYSZÍNPAD", endedAgo: "{n} PERCE", endedHint: "A Pulse megmutatja, merre van szabad hely.", spinLeftShort: "Még {n} a pörgetésig", free: "szabad", seeAll: "Mind a(z) {n} megtekintése" },
+  ro: { ended: "VAL ÎN DESFĂȘURARE · SCENA MARE", endedAgo: "ACUM {n} MIN", endedHint: "Pulse îți arată unde e liber.", spinLeftShort: "Încă {n} până la un spin", free: "liber", seeAll: "Vezi toate ({n})", queues: "Cozi acum", tonight: "Diseară" },
+  en: { ended: "WAVE IN PROGRESS · MAIN STAGE", endedAgo: "{n} MIN AGO", endedHint: "Pulse shows you where it’s clear.", spinLeftShort: "{n} more until a spin", free: "clear", seeAll: "See all ({n})", queues: "Lines right now", tonight: "Tonight" },
+  bg: { ended: "ВЪЛНАТА ПРОДЪЛЖАВА · ГЛАВНА СЦЕНА", endedAgo: "ПРЕДИ {n} МИН", endedHint: "Pulse показва къде има място.", spinLeftShort: "Още {n} до завъртане", free: "свободно", seeAll: "Виж всички ({n})", queues: "Опашки сега", tonight: "Тази вечер" },
+  hu: { ended: "HULLÁM FOLYAMATBAN · NAGYSZÍNPAD", endedAgo: "{n} PERCE", endedHint: "A Pulse megmutatja, merre van szabad hely.", spinLeftShort: "Még {n} a pörgetésig", free: "szabad", seeAll: "Mind a(z) {n} megtekintése", queues: "Sorok most", tonight: "Ma este" },
 } as const;
 
 export type ExtraKey = keyof typeof extraCopy.ro;

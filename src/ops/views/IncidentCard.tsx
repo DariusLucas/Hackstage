@@ -5,10 +5,13 @@ import { useOpsPulse } from "../data";
 import { cx, Card, Btn, facilityName, sev } from "../kit/primitives";
 import { severityFor } from "@shared/engine/clusters";
 import { FlashBox } from "../kit/FlashBox";
+import { useReducedMotion } from "motion/react";
+import { BorderBeam } from "@/components/magicui/border-beam";
 
 export function IncidentCard({ c, actions, compact = false, onSelect }: { c: IncidentCluster; actions: ReturnType<typeof useOpsPulse>; compact?: boolean; onSelect?: () => void }) {
   const [team, setTeam] = useState(c.fix.who);
   const [showAssign, setShowAssign] = useState(false);
+  const reduce = useReducedMotion();
   const now = actions.world?.clock.t ?? c.openedAt;
   const age = Math.max(0, Math.floor(now - c.openedAt));
   const resolved = c.status === "resolved";
@@ -28,7 +31,7 @@ export function IncidentCard({ c, actions, compact = false, onSelect }: { c: Inc
       <button
         type="button"
         onClick={onSelect}
-        className="w-full rounded-md border border-line bg-surface px-3 py-2.5 text-left transition hover:border-line-strong hover:bg-surface-2"
+        className="panel w-full rounded-xl border border-line px-3 py-2.5 text-left transition hover:border-line-strong hover:bg-surface-2"
       >
         <div className="flex items-center justify-between gap-2">
           <span className="flex min-w-0 items-center gap-2">
@@ -53,7 +56,9 @@ export function IncidentCard({ c, actions, compact = false, onSelect }: { c: Inc
 
   return (
     <FlashBox when={`${c.status}:${c.fix.simulatedDeltaMin}`} critical={severity === 4}>
-      <Card className={cx("p-3.5", severity === 4 ? "shadow-[var(--glow-crit)]" : "")}>
+      <Card className={cx("relative p-3.5", severity === 4 ? "shadow-[var(--glow-crit)]" : "")}>
+        {/* a light runs round the card while the incident is serious and still open */}
+        {severity >= 3 && !resolved && !reduce && <BorderBeam size={110} duration={5} colorFrom="var(--color-crit)" colorTo="var(--color-warn)" borderWidth={1.5} />}
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="flex items-center gap-2 font-mono text-[10.5px] uppercase tracking-[.04em]">

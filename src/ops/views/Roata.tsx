@@ -66,9 +66,9 @@ export function Wheel({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
 
   return (
     <div className="space-y-4">
-      <header className="flex items-end justify-between">
+      <header className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex items-baseline gap-3">
-          <h1 className="display text-[32px] leading-none">Roata Pulse</h1>
+          <h1 className="display text-[32px] leading-none lg:text-[40px]">Roata Pulse</h1>
           <span className="font-mono text-xs text-muted">raportări validate → recompense</span>
         </div>
         <label className="flex items-center gap-2 text-xs text-ink-2">
@@ -78,7 +78,7 @@ export function Wheel({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
       </header>
 
       {/* Single Horizontal KPI Bar */}
-      <div className="grid grid-cols-4 divide-x divide-line rounded-lg border border-line bg-surface py-3">
+      <div className="grid grid-cols-2 gap-y-3 lg:grid-cols-4 lg:gap-y-0 lg:divide-x divide-line panel rounded-xl border border-line py-3">
         <div className="px-4">
           <Eyebrow>Spinuri azi</Eyebrow>
           <div className="mt-1 flex items-baseline gap-2">
@@ -111,7 +111,7 @@ export function Wheel({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
       </div>
 
       <div className="grid grid-cols-12 items-start gap-4">
-        <div className="col-span-8">
+        <div className="col-span-12 lg:col-span-8">
           <Card className="overflow-hidden p-0">
             <div className="flex items-center justify-between border-b border-line px-4 py-3">
               <div>
@@ -190,7 +190,7 @@ export function Wheel({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
           </Card>
         </div>
 
-        <div className="col-span-4 space-y-4">
+        <div className="col-span-12 lg:col-span-4 space-y-4">
           <Card className="flex flex-col items-center p-4">
             <div className="flex w-full items-center justify-between">
               <h2 className="h-section">Roată live</h2>

@@ -23,7 +23,7 @@ export function Ab({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
 
   const controls = (
     <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-      <h1 className="display text-[32px] leading-none">Aceeași mulțime. Două strategii.</h1>
+      <h1 className="display text-[32px] leading-none lg:text-[40px]">Aceeași mulțime. Două strategii.</h1>
       <div className="flex gap-2">
         <select value={kind} onChange={(e) => setKind(e.target.value as typeof kind)} className="h-9 rounded-md border border-line-strong bg-surface px-3 text-xs text-ink">
           <option value="toilet">Toalete</option>
@@ -111,7 +111,7 @@ export function Ab({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
   return (
     <div className="space-y-3">
       {controls}
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {panel("naive")}
         {panel("pulse")}
       </div>

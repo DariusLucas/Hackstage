@@ -68,9 +68,9 @@ export function Live({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
   const ribbonTicks = Array.from({ length: 7 }, (_, i) => ribbonStart + i * 30);
 
   return (
-    <div className="flex h-[calc(100dvh-80px)] flex-col gap-2.5 overflow-hidden">
+    <div className="flex flex-col gap-2.5 lg:h-[calc(100dvh-80px)] lg:overflow-hidden">
       {/* Slim Live Telemetry & View Strip */}
-      <div className="flex h-10 shrink-0 items-center justify-between gap-4 rounded-lg border border-line bg-surface px-3">
+      <div className="panel flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-1.5 rounded-xl border border-line px-3 py-1.5">
         <div className="flex min-w-0 items-center gap-3">
           {w.nextWave ? (
             <span className={cx("inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-1 font-mono text-[11px] font-medium", w.nextWave.inMin <= 0 ? "border-neon/50 bg-neon/10 text-neon" : "border-line bg-surface-2 text-ink-2")}>
@@ -214,7 +214,7 @@ export function Live({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
 
       {/* Main Split: Hero Map + Scannable Active Clusters */}
       <div className="grid min-h-0 flex-1 grid-cols-12 gap-3">
-        <Card className="relative col-span-8 min-h-0 overflow-hidden p-0">
+        <Card className="map-frame relative col-span-12 h-[64vh] min-h-[380px] overflow-hidden p-0 lg:col-span-8 lg:h-auto lg:min-h-0">
           <div className="absolute inset-0 z-0">
             <MapView
               facilities={w.facilities}
@@ -250,7 +250,7 @@ export function Live({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
           </div>
         </Card>
 
-        <div className="col-span-4 flex min-h-0 flex-col gap-2 overflow-y-auto pr-0.5">
+        <div className="col-span-12 flex min-h-0 flex-col gap-2 pr-0.5 lg:col-span-4 lg:overflow-y-auto">
           {chosen && meta ? (
             <div className="space-y-2">
               <Card className="p-3.5">

@@ -1,12 +1,17 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion, useMotionValue, useMotionValueEvent, useReducedMotion, useScroll, useSpring, useTransform } from "motion/react";
 import { Link, useLocation } from "react-router-dom";
 import { Activity, Check, CheckCircle2, ChevronRight, Clock3, Disc3, MapPin, ShieldCheck, WifiOff, X } from "lucide-react";
 import { FACILITIES, LINEUP, STAGES, VENUES, VENUE_IDS, ZONES } from "@shared/venue";
 import { FestivalMap } from "@/ui/map/FestivalMap";
 import { useVenue } from "@/lib/useVenue";
-import type { Lang, PublicState, QueueLevel, TicketType } from "@shared/types";
+import type { Lang, LineupSlot, PublicState, QueueLevel, TicketType } from "@shared/types";
+import { BorderBeam } from "@/components/magicui/border-beam";
+import { Marquee } from "@/components/magicui/marquee";
+import { NumberTicker } from "@/components/magicui/number-ticker";
+import { Particles } from "@/components/magicui/particles";
+import { ShimmerButton } from "@/components/magicui/shimmer-button";
 import { formatClock } from "@shared/time";
 import { Logo, PulseMark } from "@/ui/Logo";
 import { shouldUseMock, useMockPublicPulse, usePublicPulse } from "./data";
@@ -128,100 +133,233 @@ function PhoneApp({pulse}:{pulse:PublicPulse}) {
 
   if (step < 3) return <Onboarding step={step} lang={lang} setLang={setLang} ticket={ticket} setTicket={setTicket} marketing={marketing} setMarketing={setMarketing} onNext={consentStep}/>;
 
-  return <div className="relative min-h-dvh bg-bg pb-[calc(20px+env(safe-area-inset-bottom))] text-ink">
-    <div className="px-4 pt-[max(8px,env(safe-area-inset-top))] text-center text-[11px] font-semibold tracking-wide text-muted">{t(lang,"strip")}</div>
-    {location.pathname.endsWith("/roata") ? <Wheel lang={lang} pulse={pulse} onOdds={() => setSheet("odds")}/> : <>
-      <header className="mx-auto flex max-w-lg items-center justify-between px-4 py-4">
-        <Logo size={24}/>
-        <div className="flex items-center gap-2">
-          <span className="font-mono text-[11px] uppercase tracking-[.04em] text-muted">{langCopy.reputation[reputationIndex]}</span>
-          <button aria-label={t(lang,"language")} onClick={()=>setSheet("language")} className="min-h-12 min-w-12 rounded-md border border-line-strong px-3 font-mono text-[12px] font-semibold text-ink">{lang.toUpperCase()}</button>
+  const onWheel = location.pathname.endsWith("/roata");
+  const statusLine = ((pulse.feed === "sim" && !previewing) || !pulse.connected || pulse.outboxCount > 0) && <div className={`flex items-center gap-2 text-xs ${!pulse.connected?"text-warn":"text-info"}`}>{pulse.connected?<Activity size={15}/>:<WifiOff size={15}/>} {pulse.outboxCount ? `${pulse.outboxCount} ${t(lang,"queued")}` : !pulse.connected ? t(lang,"offline") : t(lang,"sim")}</div>;
+  const pickFacility = (id: string) => { setSelected(id); document.getElementById("pulse-map")?.scrollIntoView({behavior:reduce?"auto":"smooth",block:"start"}); };
+
+  return <div className="relative min-h-dvh overflow-x-clip bg-bg pb-[calc(20px+env(safe-area-inset-bottom))] text-ink">
+    <div className="night-haze" aria-hidden/>
+    {onWheel ? <div className="relative z-[1]"><div className="px-4 pt-[max(8px,env(safe-area-inset-top))] text-center text-[11px] font-medium text-muted">{t(lang,"strip")}</div><Wheel lang={lang} pulse={pulse} onOdds={() => setSheet("odds")}/></div> : <>
+      <TopBar lang={lang} reputation={langCopy.reputation[reputationIndex]} onLanguage={()=>setSheet("language")}/>
+      <Hero lang={lang} next={next} lineup={state?.lineup ?? LINEUP} clockT={state?.clock.t}/>
+      <div className="relative z-[2] mx-auto -mt-6 w-full max-w-6xl px-4 lg:-mt-10 lg:px-8">
+        {statusLine && <div className="mb-3">{statusLine}</div>}
+        {/* Phone: reward, map, queues, inbox in one column. Desktop: everything left, the map sticky on the right. */}
+        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] lg:gap-x-8">
+          <div className="min-w-0 lg:col-start-1"><RewardStrip lang={lang} spins={spins} reports={reports}/></div>
+          <section className="panel min-w-0 overflow-hidden rounded-2xl border border-line lg:sticky lg:top-20 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:self-start">
+            <div className="flex items-center justify-between px-4 pt-4"><h2 className="text-[17px] font-semibold">{t(lang,"map")}</h2>{previewing ? <span className="text-[11px] font-medium text-info">{t(lang,"preview")}</span> : <span className="flex items-center gap-1.5 text-[11px] font-medium text-neon"><i className="h-1.5 w-1.5 animate-live rounded-full bg-neon"/>live</span>}</div>
+            <VenueSwitch pulse={pulse} lang={lang}/>
+            {state ? <VenueMap state={state} lang={lang} selected={selected} onClose={()=>setSelected(null)}/> : <ECG/>}
+          </section>
+          <div className="flex min-w-0 flex-col gap-5 lg:col-start-1">
+            <section aria-labelledby="queues-title" className="flex flex-col gap-2">
+              <div className="flex items-baseline justify-between px-0.5"><h2 id="queues-title" className="text-[17px] font-semibold">{t(lang,"queues")}</h2>{previewing ? <span className="text-[11px] font-medium text-info">{t(lang,"preview")}</span> : <span className="flex items-center gap-1.5 text-[11px] font-medium text-neon"><i className="h-1.5 w-1.5 animate-live rounded-full bg-neon"/>live</span>}</div>
+              {sortedFacilities.slice(0,5).map((facility) => {
+                const fs = state?.facilities.find((f)=>f.id===facility.id);
+                return <QueueRow key={facility.id} lang={lang} name={facility.name[lang]} landmark={facility.landmark[lang]} wait={fs?.waitMin??0} disabled={(cooldowns[facility.id]??0)>Date.now()} onPick={()=>pickFacility(facility.id)} onReport={(level)=>quickReport(facility.id,level)}/>;
+              })}
+              {sortedFacilities.length>5&&<MoreQueues lang={lang} count={sortedFacilities.length}>{sortedFacilities.slice(5).map(f=>{const wait=state?.facilities.find(x=>x.id===f.id)?.waitMin??0;const lv=levelOf(wait);return <button key={f.id} onClick={()=>pickFacility(f.id)} className="flex w-full items-center gap-3 rounded-lg bg-surface-2/70 p-3 text-left text-xs transition-colors hover:bg-surface-3"><i className="h-8 w-1 shrink-0 rounded-full" style={{background:levelColor[lv]}}/><span className="min-w-0 flex-1"><b className="block truncate text-[13px]">{f.name[lang]}</b><span className="mt-0.5 block truncate text-muted">{f.landmark[lang]}</span></span><span className="shrink-0 font-mono text-[12px] font-semibold">{wait<1?t(lang,"free"): `~${Math.round(wait)} min`}</span></button>})}</MoreQueues>}
+            </section>
+            <section className="space-y-2.5"><h2 className="px-0.5 text-[17px] font-semibold">{t(lang,"inbox")}</h2>
+              <AnimatePresence initial={false}>
+              {pulse.closures.slice(0,2).map((c)=><motion.article layout key={c.id} initial={reduce?false:{opacity:0,y:-8,scale:.98}} animate={{opacity:1,y:0,scale:1}} className="relative flex gap-3 overflow-hidden rounded-xl border border-neon/25 bg-neon/[.05] p-3.5"><CheckCircle2 className="mt-0.5 shrink-0 text-neon" size={19}/><p className="text-sm leading-relaxed">{c.text[lang]}</p></motion.article>)}
+              </AnimatePresence>
+              {pulse.recommendations.map((r)=><article key={r.id} className="panel flex gap-3 rounded-xl border border-line p-3.5"><MapPin className="mt-0.5 shrink-0 text-info" size={19}/><p className="text-sm leading-relaxed">{r.text[lang]} <span className="text-muted">{t(lang,"rec")}</span></p></article>)}
+              {pulse.notices.map((n)=><article key={n.id} className={`rounded-xl border p-3.5 text-sm leading-relaxed ${n.critical?"border-crit/50 bg-crit/10":"panel border-line"}`}>{n.critical&&<b className="mb-1 block text-[11px] font-bold text-crit">{t(lang,"official")}</b>}{n.text[lang]}</article>)}
+              {!pulse.closures.length&&!pulse.recommendations.length&&!pulse.notices.length&&<div className="rounded-xl border border-dashed border-line-strong p-4 text-sm leading-relaxed text-muted">{t(lang,"inboxEmpty")}</div>}
+            </section>
+          </div>
         </div>
-      </header>
-      {((pulse.feed === "sim" && !previewing) || !pulse.connected || pulse.outboxCount > 0) && <div className={`mx-auto mb-3 flex max-w-lg items-center gap-2 px-4 text-xs ${!pulse.connected?"text-warn":"text-info"}`}>{pulse.connected?<Activity size={15}/>:<WifiOff size={15}/>} {pulse.outboxCount ? `${pulse.outboxCount} ${t(lang,"queued")}` : !pulse.connected ? t(lang,"offline") : t(lang,"sim")}</div>}
-      <main className="mx-auto flex max-w-lg flex-col gap-5 px-4">
-        <section className="grain overflow-hidden rounded-lg border border-line bg-gradient-to-br from-navy via-navy to-navy-2 p-4 shadow-[var(--shadow-card)]">
-          {(next?.inMin ?? 0)<0 ? <>
-            <p className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-ink-2">{t(lang,"ended")}</p>
-            <div className="mt-2 flex min-w-0 items-center justify-between gap-2"><h1 className="display min-w-0 flex-1 truncate py-1" style={{fontSize:"clamp(24px, 8vw, 36px)",lineHeight:1.25}}>{next?.artist ?? (LINEUP.find(s=>s.id==="m2")?.artist??"")}</h1><span className="shrink-0 font-mono text-[12px] font-semibold text-neon">{t(lang,"endedAgo",{n:Math.max(1,Math.floor(Math.abs(next?.inMin ?? 0)))})}</span></div>
-            <p className="mt-2 text-xs text-ink-2">{t(lang,"endedHint")}</p>
-          </> : <>
-            <p className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-ink-2">{t(lang,"next").toUpperCase()}</p>
-            <div className="mt-2 flex items-end justify-between gap-2"><h1 className="display min-w-0 truncate py-1 text-4xl" style={{lineHeight:1.25}}>{next?.artist ?? (LINEUP.find(s=>s.id==="m2")?.artist??"")}</h1><div className="shrink-0 font-mono text-right text-sm text-neon"><span>{t(lang,"ends")}</span><br/><strong className="text-xl">{String(Math.floor((next?.inMin ?? 10) % 60)).padStart(2,"0")}:{String(Math.floor(((next?.inMin ?? 10)%1)*60)).padStart(2,"0")}</strong></div></div>
-            <p className="mt-2 text-xs text-ink-2">{t(lang,"waveHint")}</p>
-          </>}
-        </section>
-        <section className="rounded-lg border border-line bg-surface p-3 shadow-[var(--shadow-card)]">
-          {spins>0 ? <Link to="/p/roata" className="flex min-h-12 items-center justify-between rounded-md bg-neon px-3 font-extrabold text-on-neon shadow-[var(--glow-neon)]"><span>{t(lang,"spin")}</span><Disc3/></Link> : <div className="flex items-center gap-2 text-[10px]"><b className="shrink-0">{reports%5}/5</b><div className="flex min-w-12 flex-1 gap-1">{[0,1,2,3,4].map(i=><div key={i} className={`h-1.5 flex-1 rounded-full ${i<reports%5?"bg-neon":"bg-surface-3"}`}/>)}</div><span className="shrink-0 whitespace-nowrap">{t(lang,"spinLeftShort",{n:Math.max(0,5-reports%5)})}</span></div>}
-        </section>
-        <section className="overflow-hidden rounded-lg border border-line bg-surface shadow-[var(--shadow-card)]">
-          <div className="flex items-center justify-between px-4 pt-4"><h2 className="text-[17px] font-semibold">{t(lang,"map")}</h2>{previewing ? <span className="font-mono text-[10.5px] text-info">{t(lang,"preview")}</span> : <span className="flex items-center gap-1.5 font-mono text-[10.5px] text-neon"><i className="h-1.5 w-1.5 animate-live rounded-full bg-neon"/>live</span>}</div>
-          <VenueSwitch pulse={pulse} lang={lang}/>
-          {state ? <VenueMap state={state} lang={lang} selected={selected} onClose={()=>setSelected(null)}/> : <ECG/>}
-        </section>
-        <section className="flex flex-col gap-2">
-          {sortedFacilities.slice(0,5).map((facility) => {
-            const fs = state?.facilities.find((f)=>f.id===facility.id); const disabled=(cooldowns[facility.id]??0)>Date.now();
-            const level: QueueLevel = (fs?.waitMin??0)<5?"S":(fs?.waitMin??0)<=15?"M":"L";
-            return <div key={facility.id} className="rounded-lg border border-line bg-surface px-3 py-2.5">
-              <div className="flex items-center justify-between gap-2"><button className="min-h-8 min-w-0 flex-1 text-left" onClick={()=>{setSelected(facility.id);document.getElementById("pulse-map")?.scrollIntoView({behavior:reduce?"auto":"smooth",block:"start"});}}><span className="block truncate text-sm font-semibold">{facility.name[lang]}</span><span className="block truncate text-[11px] text-muted">{facility.landmark[lang]}</span></button><div className="flex shrink-0 items-center gap-2"><span className="whitespace-nowrap font-mono text-sm font-bold">{(fs?.waitMin??0)<1?t(lang,"free"): `~${Math.round(fs?.waitMin??0)} min`}</span><span className="w-[46px] text-right text-[11px] font-semibold" style={{color:levelColor[level]}}>{level==="S"?t(lang,"small"):level==="M"?t(lang,"medium"):t(lang,"large")}</span></div></div>
-              <div className="mt-2 flex items-center justify-between gap-2"><span className="whitespace-nowrap text-[11px] text-muted">{disabled?t(lang,"thanks"):t(lang,"ask")}</span><div className="flex overflow-hidden rounded-md border border-line-strong bg-surface-2">{levels.map((level,i)=><button key={level} disabled={disabled} onClick={()=>quickReport(facility.id,level)} className="min-h-11 min-w-[54px] border-l border-line-strong px-2.5 text-[12px] font-semibold text-ink-2 transition-colors first:border-l-0 hover:bg-surface-3 active:bg-surface-3 disabled:opacity-40" style={{boxShadow:`inset 0 -2px 0 ${levelColor[level]}`}}>{[t(lang,"small"),t(lang,"medium"),t(lang,"large")][i]}</button>)}</div></div>
-            </div>;
-          })}
-          {sortedFacilities.length>5&&<details className="rounded-lg border border-line bg-surface"><summary className="min-h-11 cursor-pointer px-3 py-3 text-center text-xs font-bold">{t(lang,"seeAll",{n:sortedFacilities.length})}</summary><div className="space-y-2 px-2 pb-2">{sortedFacilities.slice(5).map(f=>{const wait=state?.facilities.find(x=>x.id===f.id)?.waitMin??0;return <button key={f.id} onClick={()=>setSelected(f.id)} className="block w-full rounded-md bg-surface-2 p-3 text-left text-xs"><b>{f.name[lang]}</b><span className="mt-1 block text-muted">{f.landmark[lang]} · {wait<1?t(lang,"free"): `~${Math.round(wait)} min`}</span></button>})}</div></details>}
-        </section>
-        <section className="space-y-3"><h2 className="text-[17px] font-semibold">{t(lang,"inbox")}</h2>
-          {pulse.closures.slice(0,2).map((c)=><article key={c.id} className="flex gap-3 rounded-lg border border-line bg-surface p-3"><CheckCircle2 className="mt-0.5 shrink-0 text-neon" size={19}/><p className="text-sm">{c.text[lang]}</p></article>)}
-          {pulse.recommendations.map((r)=><article key={r.id} className="flex gap-3 rounded-lg border border-line bg-surface p-3"><MapPin className="text-info" size={19}/><p className="text-sm">{r.text[lang]} <span className="text-muted">{t(lang,"rec")}</span></p></article>)}
-          {pulse.notices.map((n)=><article key={n.id} className={`rounded-lg border p-3 text-sm ${n.critical?"border-crit/50 bg-crit/10":"border-line bg-surface"}`}>{n.critical&&<b className="mb-1 block text-[10px] tracking-widest text-crit">{t(lang,"official")}</b>}{n.text[lang]}</article>)}
-          {!pulse.closures.length&&!pulse.recommendations.length&&!pulse.notices.length&&<div className="rounded-lg border border-line bg-surface p-4 text-sm text-muted">{t(lang,"inboxEmpty")}</div>}
-        </section>
-        <footer className="flex flex-col items-center gap-1 pb-5 text-xs text-muted"><button onClick={()=>setSheet("odds")} className="min-h-11 px-3 underline underline-offset-4">{t(lang,"odds")}</button><button onClick={()=>setSheet("data")} className="min-h-11 px-3 underline underline-offset-4">{t(lang,"myData")}</button></footer>
-      </main>
+        <footer className="mt-8 flex flex-col items-center gap-1 pb-5 text-xs text-muted"><button onClick={()=>setSheet("odds")} className="min-h-11 px-3 underline decoration-line-strong underline-offset-4 hover:text-ink">{t(lang,"odds")}</button><button onClick={()=>setSheet("data")} className="min-h-11 px-3 underline decoration-line-strong underline-offset-4 hover:text-ink">{t(lang,"myData")}</button></footer>
+      </div>
     </>}
-    {createPortal(<AnimatePresence>{overlay && pulse.question && <motion.div key={pulse.question.id} data-testid="lockscreen" data-question-id={pulse.question.id} className="fixed inset-0 z-50 flex min-h-dvh flex-col overflow-y-auto bg-gradient-to-b from-navy via-navy-2 to-bg-deep px-5 pb-[max(24px,env(safe-area-inset-bottom))] pt-[max(12px,env(safe-area-inset-top))]" initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}}>
-      <div className="pointer-events-none absolute inset-0 opacity-20"><svg className="h-full w-full" viewBox="0 0 400 850" preserveAspectRatio="none"><path d="M0 300H110l20-20 18 42 17-70 20 48h215" fill="none" stroke="var(--color-info)" strokeWidth="1"/></svg></div>
+    {createPortal(<AnimatePresence>{overlay && pulse.question && <motion.div key={pulse.question.id} data-testid="lockscreen" data-question-id={pulse.question.id} className="fixed inset-0 z-50 flex min-h-dvh flex-col overflow-y-auto bg-gradient-to-b from-navy via-bg to-bg-deep px-5 pb-[max(24px,env(safe-area-inset-bottom))] pt-[max(12px,env(safe-area-inset-top))]" initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}}>
+      <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden><span className="stage-beam animate-beam-sway left-[4%]" style={{"--beam-from":"-14deg","--beam-to":"4deg"} as CSSProperties}/><span className="stage-beam animate-beam-sway right-[2%] [animation-delay:-4s]" style={{"--beam-from":"10deg","--beam-to":"-6deg"} as CSSProperties}/></div>
       <div className="relative flex justify-between text-xs text-ink-2"><span>{new Date().toLocaleTimeString(localeByLang[lang], {hour:"2-digit",minute:"2-digit",hourCycle:"h23"})}　● ● ●</span><span>▰ 98%</span></div>
       <div className="relative mt-[9vh] text-center"><div className="display text-[86px]" style={{lineHeight:1.15}}>{new Date().toLocaleTimeString(localeByLang[lang], {hour:"2-digit",minute:"2-digit",hourCycle:"h23"})}</div><p className="mt-2 text-base text-ink-2">{new Date().toLocaleDateString(localeByLang[lang],{weekday:"long",month:"long",day:"numeric"})}</p></div>
-      <motion.article initial={reduce?false:{y:"-120%"}} animate={{y:0}} transition={{type:"spring",stiffness:380,damping:30}} className="relative mt-12 rounded-xl border border-white/10 bg-surface/75 p-4 shadow-2xl backdrop-blur-xl">
-        <div className="flex items-center gap-2"><PulseMark size={24}/><span className="text-[11px] font-extrabold tracking-[0.16em]">PULSE</span><span className="text-xs text-muted">· {t(lang,"now")}</span><button aria-label={t(lang,"close")} onClick={()=>{setOverlay(false);pulse.dismissQuestion();}} className="ml-auto grid h-12 w-12 place-items-center rounded-full text-muted"><X size={18}/></button></div>
-        {!answered ? <><h2 className="mt-3 text-base font-bold">{t(lang,"questionTitle",{artist:pulse.question.triggeredBy?.artist ?? (LINEUP.find(s=>s.id==="m2")?.artist??"")})}</h2><p className="mt-1 text-sm leading-5 text-ink-2">{(pulse.question.ask ?? pulse.question.text)[lang]}</p><div className="mt-4 flex flex-col gap-2">{levels.map((level,i)=><motion.button whileTap={{scale:.96}} key={level} onClick={()=>answer(level)} className="flex min-h-14 items-center justify-between rounded-md border border-white/10 bg-white/5 px-4 text-left"><span className="font-bold">{[t(lang,"small"),t(lang,"medium"),t(lang,"large")][i]}</span><span className="text-xs text-muted">{[t(lang,"timeSmall"),t(lang,"timeMedium"),t(lang,"timeLarge")][i]}</span><span className="h-2.5 w-2.5 rounded-full" style={{background:levelColor[level]}}/></motion.button>)}</div><button onClick={()=>{setOverlay(false);pulse.dismissQuestion();}} className="mt-2 min-h-12 w-full text-sm text-muted">{t(lang,"unknown")}</button></> : <motion.div initial={{scale:.9,opacity:0}} animate={{scale:1,opacity:1}} className="py-8 text-center"><div className="mx-auto grid h-12 w-12 place-items-center rounded-full text-on-neon" style={{background:levelColor[answerLevel??"S"]}}><Check size={26}/></div><p className="mt-3 text-base font-bold">{t(lang,"thankYou",{n:ackCount})}</p></motion.div>}
+      <motion.article initial={reduce?false:{y:"-120%",rotateX:24,opacity:0}} animate={{y:0,rotateX:0,opacity:1}} style={{transformPerspective:900}} transition={{type:"spring",stiffness:300,damping:28}} className="relative mx-auto mt-12 w-full max-w-md rounded-2xl border border-white/10 bg-surface/75 p-4 shadow-2xl backdrop-blur-xl">
+        {!reduce && !answered && <BorderBeam size={90} duration={5} colorFrom="var(--color-neon)" colorTo="var(--color-stage)" borderWidth={1.5}/>}
+        <div className="flex items-center gap-2"><PulseMark size={24}/><span className="text-[12px] font-bold">Pulse</span><span className="text-xs text-muted">· {t(lang,"now")}</span><button aria-label={t(lang,"close")} onClick={()=>{setOverlay(false);pulse.dismissQuestion();}} className="ml-auto grid h-12 w-12 place-items-center rounded-full text-muted"><X size={18}/></button></div>
+        {!answered ? <><h2 className="mt-3 text-base font-bold">{t(lang,"questionTitle",{artist:pulse.question.triggeredBy?.artist ?? (LINEUP.find(s=>s.id==="m2")?.artist??"")})}</h2><p className="mt-1 text-sm leading-5 text-ink-2">{(pulse.question.ask ?? pulse.question.text)[lang]}</p><div className="mt-4 flex flex-col gap-2">{levels.map((level,i)=><motion.button whileTap={{scale:.96}} key={level} onClick={()=>answer(level)} className="group flex min-h-14 items-center justify-between rounded-xl border border-white/10 bg-white/5 px-4 text-left transition-colors hover:bg-white/10"><span className="font-bold">{[t(lang,"small"),t(lang,"medium"),t(lang,"large")][i]}</span><span className="text-xs text-muted">{[t(lang,"timeSmall"),t(lang,"timeMedium"),t(lang,"timeLarge")][i]}</span><span className="h-2.5 w-2.5 rounded-full transition-transform group-hover:scale-150" style={{background:levelColor[level],boxShadow:`0 0 12px ${levelColor[level]}`}}/></motion.button>)}</div><button onClick={()=>{setOverlay(false);pulse.dismissQuestion();}} className="mt-2 min-h-12 w-full text-sm text-muted">{t(lang,"unknown")}</button></> : <motion.div initial={{scale:.9,opacity:0}} animate={{scale:1,opacity:1}} className="py-8 text-center"><motion.div initial={reduce?false:{scale:0,rotate:-90}} animate={{scale:1,rotate:0}} transition={{type:"spring",stiffness:400,damping:18}} className="mx-auto grid h-14 w-14 place-items-center rounded-full text-on-neon" style={{background:levelColor[answerLevel??"S"],boxShadow:`0 0 32px -4px ${levelColor[answerLevel??"S"]}`}}><Check size={28}/></motion.div><p className="mt-3 text-base font-bold">{t(lang,"thankYou",{n:ackCount})}</p></motion.div>}
       </motion.article>
     </motion.div>}</AnimatePresence>, document.body)}
-    <AnimatePresence>{(sheet||toast)&&<>
-      {sheet&&<div className="fixed inset-0 z-40 flex items-end bg-black/70" onClick={()=>setSheet(null)}><motion.section initial={{y:"100%"}} animate={{y:0}} exit={{y:"100%"}} onClick={e=>e.stopPropagation()} className="max-h-[80dvh] w-full overflow-y-auto rounded-t-xl border border-line bg-surface p-5 pb-[max(24px,env(safe-area-inset-bottom))]"><div className="mb-4 flex items-center justify-between"><h2 className="display py-0.5 text-2xl" style={{lineHeight:1.25}}>{sheet==="language"?t(lang,"language"):sheet==="odds"?t(lang,"odds"):t(lang,"myData")}</h2><button className="grid h-12 w-12 place-items-center" onClick={()=>setSheet(null)}><X/></button></div>{sheet==="language"?<div className="grid grid-cols-2 gap-2">{(Object.entries(langNames) as [Lang,string][]).map(([id,name])=><button key={id} onClick={()=>{setLang(id);pulse.updateProfile({lang:id});setSheet(null);}} className={`min-h-12 rounded-md border px-3 text-left ${lang===id?"border-neon bg-neon/10 text-neon":"border-line bg-surface-2"}`}>{name}<span className="ml-2 text-[10px] uppercase">{id}</span></button>)}</div>:sheet==="odds"?<><p className="mb-4 text-sm text-ink-2">{t(lang,"everySpin")}</p>{(state?.wheelOdds??[]).map(p=><div key={p.prizeId} className="flex justify-between border-b border-line py-3 text-sm"><span>{p.name[lang]}</span><span className="font-mono text-muted">{p.pct.toFixed(2)}%</span></div>)}<p className="mt-3 text-xs text-muted">Odds reflect currently available prizes.</p></>:<><div className="rounded-md border border-line bg-surface-2 p-4"><p className="text-[10px] font-bold tracking-widest text-muted">{t(lang,"pseudonym")}</p><p className="mt-1 break-all font-mono text-sm">{me?.deviceId}</p><p className="mt-4 text-sm">{t(lang,"opsConsent")}: {me?.consentOps?"✓":"—"}</p><p className="mt-1 text-sm">{t(lang,"marketing")}: {me?.consentMarketing?"✓":"—"}</p></div><button className="mt-4 min-h-12 w-full rounded-md border border-crit text-crit" onClick={()=>{["pulse.deviceId","pulse.profile","pulse.closures","pulse.outbox","pulse.lang"].forEach(key=>localStorage.removeItem(key));window.location.reload();}}>{t(lang,"delete")}</button></>}</motion.section></div>}
-      {toast&&<motion.div initial={{y:-50,opacity:0}} animate={{y:0,opacity:1}} exit={{opacity:0}} className="fixed left-3 right-3 top-[calc(env(safe-area-inset-top)+12px)] z-[60] flex items-center gap-3 rounded-lg border border-neon/40 bg-navy p-4 shadow-xl"><CheckCircle2 className="shrink-0 text-neon" size={18}/><p className="text-sm">{toast}</p></motion.div>}
-    </>}</AnimatePresence>
+    <AnimatePresence>{sheet&&<Sheet key="sheet" title={sheet==="language"?t(lang,"language"):sheet==="odds"?t(lang,"odds"):t(lang,"myData")} closeLabel={t(lang,"close")} onClose={()=>setSheet(null)}>
+      {sheet==="language"?<div className="grid grid-cols-2 gap-2">{(Object.entries(langNames) as [Lang,string][]).map(([id,name])=><button key={id} onClick={()=>{setLang(id);pulse.updateProfile({lang:id});setSheet(null);}} className={`min-h-12 rounded-xl border px-3 text-left transition-colors ${lang===id?"border-neon bg-neon/10 text-neon":"border-line bg-surface-2 hover:border-line-strong"}`}>{name}<span className="ml-2 text-[11px] text-muted">{id}</span></button>)}</div>:sheet==="odds"?<><p className="mb-4 text-sm text-ink-2">{t(lang,"everySpin")}</p>{(state?.wheelOdds??[]).map(p=><div key={p.prizeId} className="flex items-center justify-between gap-3 border-b border-line py-3 text-sm"><span>{p.name[lang]}</span><span className="flex items-center gap-2"><span className="h-1 w-16 overflow-hidden rounded-full bg-surface-3"><i className="block h-full rounded-full bg-stage" style={{width:`${Math.min(100,p.pct*2)}%`}}/></span><span className="w-14 text-right font-mono text-muted">{p.pct.toFixed(2)}%</span></span></div>)}<p className="mt-3 text-xs text-muted">Odds reflect currently available prizes.</p></>:<><div className="rounded-xl border border-line bg-surface-2 p-4"><p className="text-[11px] font-semibold text-muted">{t(lang,"pseudonym")}</p><p className="mt-1 break-all font-mono text-sm">{me?.deviceId}</p><p className="mt-4 text-sm">{t(lang,"opsConsent")}: {me?.consentOps?"✓":"—"}</p><p className="mt-1 text-sm">{t(lang,"marketing")}: {me?.consentMarketing?"✓":"—"}</p></div><button className="mt-4 min-h-12 w-full rounded-xl border border-crit text-crit transition-colors hover:bg-crit/10" onClick={()=>{["pulse.deviceId","pulse.profile","pulse.closures","pulse.outbox","pulse.lang"].forEach(key=>localStorage.removeItem(key));window.location.reload();}}>{t(lang,"delete")}</button></>}
+    </Sheet>}</AnimatePresence>
+    <AnimatePresence>{toast&&<motion.div key="toast" initial={reduce?false:{y:-50,opacity:0,scale:.96}} animate={{y:0,opacity:1,scale:1}} exit={{opacity:0,y:-20}} transition={{type:"spring",stiffness:420,damping:32}} className="fixed left-3 right-3 top-[calc(env(safe-area-inset-top)+12px)] z-[60] mx-auto flex max-w-md items-center gap-3 rounded-2xl border border-neon/40 bg-navy/95 p-4 shadow-xl backdrop-blur"><CheckCircle2 className="shrink-0 text-neon" size={18}/><p className="text-sm">{toast}</p></motion.div>}</AnimatePresence>
   </div>;
+}
+
+const levelOf = (wait: number): QueueLevel => wait < 5 ? "S" : wait <= 15 ? "M" : "L";
+
+/** Sticky top bar: transparent over the hero, frosted once you scroll. */
+function TopBar({lang,reputation,onLanguage}:{lang:Lang;reputation:string;onLanguage:()=>void}) {
+  const { scrollY } = useScroll();
+  const [solid, setSolid] = useState(false);
+  useMotionValueEvent(scrollY, "change", (y) => setSolid(y > 40));
+  return <header className={`fixed inset-x-0 top-0 z-30 transition-[background-color,border-color,backdrop-filter] duration-300 ${solid?"glass border-b border-line":"border-b border-transparent"}`}>
+    <div className={`overflow-hidden text-center text-[11px] font-medium text-muted transition-[height,opacity] duration-300 ${solid?"h-0 opacity-0":"h-auto pt-[max(8px,env(safe-area-inset-top))] opacity-100"}`}>{t(lang,"strip")}</div>
+    <div className={`mx-auto flex max-w-6xl items-center justify-between px-4 lg:px-8 ${solid?"py-2 pt-[max(8px,env(safe-area-inset-top))]":"py-3"}`}>
+      <Logo size={24}/>
+      <div className="flex items-center gap-2">
+        <span className="rounded-full border border-stage/40 bg-stage/10 px-2.5 py-1 text-[11px] font-semibold text-stage-soft">{reputation.charAt(0)+reputation.slice(1).toLowerCase()}</span>
+        <button aria-label={t(lang,"language")} onClick={onLanguage} className="grid min-h-11 min-w-11 place-items-center rounded-xl border border-line-strong bg-surface/50 px-3 font-mono text-[12px] font-semibold text-ink backdrop-blur transition-colors hover:border-ink-2">{lang.toUpperCase()}</button>
+      </div>
+    </div>
+  </header>;
+}
+
+/**
+ * Hero poster: the act on the main stage, lit by two swaying stage beams.
+ * Scroll = parallax (beams lag, name lifts and recedes). Pointer / phone tilt = the name turns in 3D.
+ */
+function Hero({lang,next,lineup,clockT}:{lang:Lang;next:PublicState["nextWave"]|undefined;lineup:LineupSlot[];clockT?:number}) {
+  const reduce = useReducedMotion();
+  const ref = useRef<HTMLElement>(null);
+  const { scrollYProgress } = useScroll({ target: ref, offset: ["start start", "end start"] });
+  const beamsY = useTransform(scrollYProgress, [0, 1], [0, reduce ? 0 : 160]);
+  const nameY = useTransform(scrollYProgress, [0, 1], [0, reduce ? 0 : -70]);
+  const nameScale = useTransform(scrollYProgress, [0, 1], [1, reduce ? 1 : .86]);
+  const fade = useTransform(scrollYProgress, [0, .85], [1, reduce ? 1 : 0]);
+  const mx = useMotionValue(0), my = useMotionValue(0);
+  const rotY = useSpring(useTransform(mx, [-.5, .5], [-14, 14]), { stiffness: 120, damping: 18 });
+  const rotX = useSpring(useTransform(my, [-.5, .5], [10, -10]), { stiffness: 120, damping: 18 });
+  useEffect(() => {
+    if (reduce || typeof DeviceOrientationEvent === "undefined") return;
+    // Android/desktop give orientation without a prompt; iOS needs a permission we don't ask for here.
+    const on = (e: DeviceOrientationEvent) => { if (e.gamma == null || e.beta == null) return; mx.set(Math.max(-.5, Math.min(.5, e.gamma / 50))); my.set(Math.max(-.5, Math.min(.5, (e.beta - 45) / 60))); };
+    window.addEventListener("deviceorientation", on);
+    return () => window.removeEventListener("deviceorientation", on);
+  }, [reduce, mx, my]);
+  const onMove = (e: ReactPointerEvent) => { if (reduce || e.pointerType !== "mouse") return; const r = e.currentTarget.getBoundingClientRect(); mx.set((e.clientX - r.left) / r.width - .5); my.set((e.clientY - r.top) / r.height - .5); };
+  const ended = (next?.inMin ?? 0) < 0;
+  const artist = next?.artist ?? (LINEUP.find(s=>s.id==="m2")?.artist ?? "");
+  const inMin = next?.inMin ?? 10;
+  const mm = String(Math.floor(inMin % 60)).padStart(2,"0"), ss = String(Math.floor((inMin % 1) * 60)).padStart(2,"0");
+  const upcoming = useMemo(() => [...lineup].filter((s) => clockT === undefined || s.end > clockT).sort((a, b) => a.start - b.start).slice(0, 10), [lineup, clockT]);
+  const stageName = (id: string) => STAGES.find((s) => s.id === id)?.name ?? "";
+  return <section ref={ref} onPointerMove={onMove} onPointerLeave={() => { mx.set(0); my.set(0); }} className="relative isolate overflow-hidden bg-gradient-to-b from-navy via-[#0a1230] to-bg pb-14 pt-[calc(env(safe-area-inset-top)+92px)] lg:pb-20 lg:pt-32">
+    <motion.div aria-hidden style={{ y: beamsY }} className="pointer-events-none absolute inset-0 -z-10">
+      <span className="stage-beam animate-beam-sway left-[-6%]" style={{"--beam-from":"-16deg","--beam-to":"2deg"} as CSSProperties}/>
+      <span className="stage-beam animate-beam-sway left-[34%] opacity-70 [animation-delay:-3s]" style={{"--beam-from":"-6deg","--beam-to":"8deg", background:"linear-gradient(180deg, rgb(86 255 80 / .22), rgb(0 255 0 / .05) 55%, transparent 80%)"} as CSSProperties}/>
+      <span className="stage-beam animate-beam-sway right-[-6%] [animation-delay:-6s]" style={{"--beam-from":"14deg","--beam-to":"-3deg"} as CSSProperties}/>
+      <Particles className="absolute inset-0" quantity={reduce ? 0 : 46} staticity={60} ease={70} size={0.5} color="#c39bff" refresh={false}/>
+    </motion.div>
+    <motion.div style={{ opacity: fade }} className="mx-auto max-w-6xl px-4 lg:px-8">
+      <p className="text-[13px] font-medium text-stage-soft">{ended ? t(lang,"ended").charAt(0) + t(lang,"ended").slice(1).toLowerCase() : t(lang,"next")}</p>
+      <div className="perspective-near mt-2 w-fit max-w-full">
+        <motion.h1 style={{ y: nameY, scale: nameScale, rotateX: rotX, rotateY: rotY }} className="preserve-3d relative origin-left" aria-label={artist}>
+          <span aria-hidden className="display absolute inset-0 block select-none text-transparent [-webkit-text-stroke:1.5px_rgb(162_89_255_/_.65)]" style={{ transform: "translateZ(-50px) translate(6px, 6px)", fontSize: "clamp(56px, 17vw, 152px)", lineHeight: 0.95 }}>{artist}</span>
+          <span className="display relative block break-words text-ink [text-shadow:0_0_40px_rgb(162_89_255_/_.35)]" style={{ transform: "translateZ(30px)", fontSize: "clamp(56px, 17vw, 152px)", lineHeight: 0.95 }}>{artist}</span>
+        </motion.h1>
+      </div>
+      <div className="mt-6 flex flex-wrap items-end justify-between gap-4">
+        <p className="max-w-sm text-[14px] leading-relaxed text-ink-2">{ended ? t(lang,"endedHint") : t(lang,"waveHint")}</p>
+        {ended
+          ? <span className="font-mono text-[15px] font-semibold text-neon">{t(lang,"endedAgo",{n:Math.max(1,Math.floor(Math.abs(next?.inMin ?? 0)))}).toLowerCase()}</span>
+          : <div className="text-right"><span className="block text-[12px] text-muted">{t(lang,"ends")}</span><strong className="font-mono text-[34px] font-semibold leading-none text-neon [text-shadow:0_0_24px_rgb(0_255_0_/_.35)]">{mm}:{ss}</strong></div>}
+      </div>
+    </motion.div>
+    {upcoming.length > 1 && <div className="relative mt-8 border-y border-line bg-bg/40 backdrop-blur-sm lg:mt-12">
+      <Marquee pauseOnHover className="py-2.5 [--duration:52s] [--gap:2.25rem]" aria-label={t(lang,"tonight")}>
+        {upcoming.map((slot) => <span key={slot.id} className="flex items-baseline gap-2 whitespace-nowrap"><span className="font-mono text-[11px] text-muted">{formatClock(slot.start)}</span><span className="display text-[18px] text-ink" style={{lineHeight:1.2}}>{slot.artist}</span><span className="text-[11px] text-stage-soft">{stageName(slot.stageId)}</span></span>)}
+      </Marquee>
+    </div>}
+  </section>;
+}
+
+/** Progress to the next wheel spin, or the spin button once one is unlocked. */
+function RewardStrip({lang,spins,reports}:{lang:Lang;spins:number;reports:number}) {
+  const filled = reports % 5;
+  if (spins > 0) return <Link to="/p/roata" className="block"><ShimmerButton background="var(--color-neon)" shimmerColor="#ffffff" borderRadius="14px" className="min-h-14 w-full justify-between border-neon px-5 text-[16px] font-extrabold text-on-neon shadow-[0_0_32px_-8px_var(--color-neon)]"><span>{t(lang,"spin")}</span><Disc3 className="animate-[spin_3s_linear_infinite]"/></ShimmerButton></Link>;
+  return <section className="panel flex items-center gap-3 rounded-2xl border border-line px-4 py-3">
+    <span className="shrink-0 font-display text-[22px] leading-none">{filled}<span className="text-muted">/5</span></span>
+    <div className="flex min-w-12 flex-1 gap-1">{[0,1,2,3,4].map(i=><div key={i} className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-3"><motion.div className="h-full rounded-full bg-neon" initial={false} animate={{width: i<filled ? "100%" : "0%"}} transition={{type:"spring",stiffness:200,damping:24,delay:i*.04}}/></div>)}</div>
+    <span className="shrink-0 whitespace-nowrap text-[12px] text-ink-2">{t(lang,"spinLeftShort",{n:Math.max(0,5-filled)})}</span>
+  </section>;
+}
+
+/** One queue: tap the name to find it on the map; tap Mică/Medie/Mare to report. */
+function QueueRow({lang,name,landmark,wait,disabled,onPick,onReport}:{lang:Lang;name:string;landmark:string;wait:number;disabled:boolean;onPick:()=>void;onReport:(level:QueueLevel)=>void}) {
+  const level = levelOf(wait);
+  const labels = [t(lang,"small"),t(lang,"medium"),t(lang,"large")];
+  return <article className="panel relative overflow-hidden rounded-2xl border border-line py-3 pl-4 pr-3">
+    <span aria-hidden className="absolute inset-y-3 left-0 w-1 rounded-r-full" style={{background:levelColor[level],boxShadow:`0 0 14px ${levelColor[level]}`}}/>
+    <div className="flex items-center justify-between gap-3">
+      <button className="min-h-8 min-w-0 flex-1 text-left" onClick={onPick}><span className="block truncate text-[14.5px] font-semibold">{name}</span><span className="block truncate text-[12px] text-muted">{landmark}</span></button>
+      <div className="shrink-0 text-right"><span className="block whitespace-nowrap font-mono text-[17px] font-semibold leading-none">{wait<1?t(lang,"free"):<>~<NumberTicker value={Math.round(wait)}/> min</>}</span><span className="mt-1 block text-[11.5px] font-semibold" style={{color:levelColor[level]}}>{labels[["S","M","L"].indexOf(level)]}</span></div>
+    </div>
+    <div className="mt-2.5 flex items-center justify-between gap-2">
+      <AnimatePresence mode="wait" initial={false}><motion.span key={disabled?"thanks":"ask"} initial={{opacity:0,y:4}} animate={{opacity:1,y:0}} exit={{opacity:0,y:-4}} className={`whitespace-nowrap text-[12px] ${disabled?"font-semibold text-neon":"text-muted"}`}>{disabled?t(lang,"thanks"):t(lang,"ask")}</motion.span></AnimatePresence>
+      <div className="flex gap-1 rounded-xl border border-line-strong bg-bg/50 p-1">{levels.map((lv,i)=><motion.button key={lv} whileTap={disabled?undefined:{scale:.92}} disabled={disabled} onClick={()=>onReport(lv)} className="relative min-h-10 min-w-[54px] rounded-lg px-2.5 text-[12.5px] font-semibold text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink disabled:opacity-40"><span className="absolute inset-x-3 bottom-1 h-0.5 rounded-full" style={{background:levelColor[lv]}}/>{labels[i]}</motion.button>)}</div>
+    </div>
+  </article>;
+}
+
+function MoreQueues({lang,count,children}:{lang:Lang;count:number;children:ReactNode}) {
+  const [open, setOpen] = useState(false);
+  const reduce = useReducedMotion();
+  return <div className="panel overflow-hidden rounded-2xl border border-line">
+    <button onClick={()=>setOpen(v=>!v)} aria-expanded={open} className="flex min-h-12 w-full items-center justify-center gap-2 px-3 text-[13px] font-semibold"><motion.span animate={{rotate:open?90:0}}><ChevronRight size={16}/></motion.span>{t(lang,"seeAll",{n:count})}</button>
+    <AnimatePresence initial={false}>{open&&<motion.div initial={reduce?false:{height:0,opacity:0}} animate={{height:"auto",opacity:1}} exit={{height:0,opacity:0}} transition={{duration:reduce?0:.28,ease:[0.16,1,0.3,1]}} className="overflow-hidden"><div className="space-y-1.5 px-2 pb-2">{children}</div></motion.div>}</AnimatePresence>
+  </div>;
+}
+
+/** Bottom sheet on phones (drag down to close), centred dialog on desktop. */
+function Sheet({title,closeLabel,onClose,children}:{title:string;closeLabel:string;onClose:()=>void;children:ReactNode}) {
+  const reduce = useReducedMotion();
+  return <motion.div className="fixed inset-0 z-40 flex items-end justify-center bg-black/70 backdrop-blur-[2px] sm:items-center sm:p-6" initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}} onClick={onClose}>
+    <motion.section role="dialog" aria-label={title} initial={reduce?false:{y:"100%"}} animate={{y:0}} exit={{y:"100%"}} transition={{type:"spring",stiffness:380,damping:38}} drag={reduce?false:"y"} dragConstraints={{top:0,bottom:0}} dragElastic={{top:0,bottom:.6}} onDragEnd={(_,info)=>{if(info.offset.y>110||info.velocity.y>600)onClose();}} onClick={e=>e.stopPropagation()} className="max-h-[82dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-line bg-surface p-5 pb-[max(24px,env(safe-area-inset-bottom))] sm:rounded-3xl">
+      <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-line-strong sm:hidden" aria-hidden/>
+      <div className="mb-4 flex items-center justify-between"><h2 className="display py-0.5 text-2xl" style={{lineHeight:1.25}}>{title}</h2><button aria-label={closeLabel} className="grid h-12 w-12 place-items-center rounded-full hover:bg-surface-2" onClick={onClose}><X/></button></div>
+      {children}
+    </motion.section>
+  </motion.div>;
 }
 
 function Onboarding({step,lang,setLang,ticket,setTicket,marketing,setMarketing,onNext}:{step:number;lang:Lang;setLang:(v:Lang)=>void;ticket:TicketType;setTicket:(v:TicketType)=>void;marketing:boolean;setMarketing:(v:boolean)=>void;onNext:()=>void}) {
   const tickets: TicketType[] = ["GA","GA_PLUS","GOLDEN","VIP","UVIP","UVIP_GOLDEN","CAMPING"];
-  return <main className="flex min-h-dvh items-center justify-center bg-bg px-5 py-8" style={{paddingTop:"max(24px, env(safe-area-inset-top))",paddingBottom:"max(24px, env(safe-area-inset-bottom))"}}><div className="w-full max-w-md">
-    <div className="mb-8 flex justify-center"><Logo animated size={56}/></div><p className="mb-7 text-center text-sm text-muted">{t(lang,"tagline")}</p>
-    <div className="mb-6 flex justify-center gap-2">{[0,1,2].map(n=><span key={n} className={`h-1 w-10 rounded-full ${n<=step?"bg-neon":"bg-surface-3"}`}/>)}</div>
-    {step===0&&<><h1 className="display mb-4 py-0.5 text-3xl" style={{lineHeight:1.25}}>{t(lang,"language")}</h1><div className="grid grid-cols-2 gap-3">{Object.entries(langNames).map(([id,name])=><button key={id} data-testid={`onboarding-language-${id}`} onClick={()=>setLang(id as Lang)} className={`min-h-[76px] rounded-lg border p-3 text-lg font-bold ${lang===id?"border-neon bg-neon-dim text-neon":"border-line bg-surface"}`}>{name}</button>)}</div></>}
-    {step===1&&<><h1 className="display mb-2 py-0.5 text-3xl" style={{lineHeight:1.25}}>{t(lang,"ticket")}</h1><p className="mb-4 text-sm text-muted">{t(lang,"ticketHint")}</p><div className="grid grid-cols-2 gap-3">{tickets.map((id)=><button key={id} onClick={()=>setTicket(id)} className={`min-h-[76px] rounded-lg border p-3 text-left ${ticket===id?"border-neon bg-neon-dim":"border-line bg-surface"}`}><span className="block font-bold">{ticketNames[lang][id]}</span><span className="text-xs text-muted">{id}</span></button>)}</div></>}
-    {step===2&&<><h1 className="display mb-4 py-0.5 text-3xl" style={{lineHeight:1.25}}>{t(lang,"consent")}</h1><div className="space-y-3"><div className="rounded-lg border border-neon/40 bg-surface p-4"><div className="flex items-center justify-between gap-3"><div><b className="text-sm">{t(lang,"opsConsent")}</b><p className="mt-1 text-xs text-muted">{t(lang,"opsDetail")}</p></div><span className="flex items-center gap-2 rounded-full bg-neon-dim px-3 py-2 text-[10px] font-extrabold tracking-wider text-neon"><ShieldCheck size={15}/>{t(lang,"opsOn")}</span></div></div><button onClick={()=>setMarketing(!marketing)} className="flex min-h-20 w-full items-center justify-between rounded-lg border border-line bg-surface p-4 text-left"><span><b className="text-sm">{t(lang,"marketing")}</b><span className="mt-1 block text-xs text-muted">{t(lang,"marketingDetail")}</span></span><span className={`h-7 w-12 rounded-full p-1 ${marketing?"bg-neon":"bg-surface-3"}`}><span className={`block h-5 w-5 rounded-full bg-ink transition-transform ${marketing?"translate-x-5":""}`}/></span></button></div><p className="mt-4 text-center text-xs text-muted">{t(lang,"privacy")}</p></>}
-    <button data-testid="onboarding-next" onClick={onNext} className="mt-7 min-h-14 w-full rounded-md bg-neon px-5 font-extrabold text-on-neon shadow-[var(--glow-neon)]">{step===2?t(lang,"enter"):<span className="inline-flex items-center gap-2">{t(lang,"continue")} <ChevronRight size={18}/></span>}</button>
-  </div></main>;
+  const reduce = useReducedMotion();
+  const choice = (on: boolean) => `relative min-h-[76px] rounded-2xl border p-3 text-left transition-colors ${on?"border-neon/70 bg-neon/[.08]":"border-line bg-surface/70 hover:border-line-strong"}`;
+  return <main className="relative isolate flex min-h-dvh items-center justify-center overflow-hidden bg-bg px-5 py-8" style={{paddingTop:"max(24px, env(safe-area-inset-top))",paddingBottom:"max(24px, env(safe-area-inset-bottom))"}}>
+    <div className="pointer-events-none absolute inset-0 -z-10" aria-hidden>
+      <div className="absolute inset-0 bg-gradient-to-b from-navy via-bg to-bg"/>
+      <span className="stage-beam animate-beam-sway left-[-10%]" style={{"--beam-from":"-18deg","--beam-to":"0deg"} as CSSProperties}/>
+      <span className="stage-beam animate-beam-sway right-[-10%] [animation-delay:-5s]" style={{"--beam-from":"16deg","--beam-to":"-2deg"} as CSSProperties}/>
+      <Particles className="absolute inset-0" quantity={reduce ? 0 : 36} staticity={70} size={0.5} color="#c39bff"/>
+    </div>
+    <div className="w-full max-w-md">
+      <div className="mb-6 flex justify-center"><Logo animated size={56}/></div><p className="mb-7 text-center text-sm text-ink-2">{t(lang,"tagline")}</p>
+      <div className="mb-6 flex justify-center gap-2" aria-hidden>{[0,1,2].map(n=><span key={n} className="h-1 w-10 overflow-hidden rounded-full bg-surface-3"><motion.i className="block h-full bg-neon" initial={false} animate={{width:n<=step?"100%":"0%"}} transition={{duration:reduce?0:.4,ease:[0.16,1,0.3,1]}}/></span>)}</div>
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div key={step} initial={reduce?false:{opacity:0,x:40,rotateY:-12}} animate={{opacity:1,x:0,rotateY:0}} exit={reduce?undefined:{opacity:0,x:-40,rotateY:12}} transition={{duration:.32,ease:[0.16,1,0.3,1]}} style={{transformPerspective:1000}}>
+          {step===0&&<><h1 className="display mb-4 py-0.5 text-4xl" style={{lineHeight:1.15}}>{t(lang,"language")}</h1><div className="grid grid-cols-2 gap-3">{Object.entries(langNames).map(([id,name])=><motion.button whileTap={{scale:.97}} key={id} data-testid={`onboarding-language-${id}`} onClick={()=>setLang(id as Lang)} className={`${choice(lang===id)} text-center text-lg font-bold ${lang===id?"text-neon":""}`}>{name}</motion.button>)}</div></>}
+          {step===1&&<><h1 className="display mb-2 py-0.5 text-4xl" style={{lineHeight:1.15}}>{t(lang,"ticket")}</h1><p className="mb-4 text-sm text-muted">{t(lang,"ticketHint")}</p><div className="grid grid-cols-2 gap-3">{tickets.map((id)=><motion.button whileTap={{scale:.97}} key={id} onClick={()=>setTicket(id)} className={choice(ticket===id)}><span className="block font-bold">{ticketNames[lang][id]}</span><span className="text-xs text-muted">{id}</span>{ticket===id&&<motion.span layoutId="ticket-check" className="absolute right-2.5 top-2.5 grid h-5 w-5 place-items-center rounded-full bg-neon text-on-neon"><Check size={13}/></motion.span>}</motion.button>)}</div></>}
+          {step===2&&<><h1 className="display mb-4 py-0.5 text-4xl" style={{lineHeight:1.15}}>{t(lang,"consent")}</h1><div className="space-y-3"><div className="rounded-2xl border border-neon/40 bg-surface/80 p-4"><div className="flex items-center justify-between gap-3"><div><b className="text-sm">{t(lang,"opsConsent")}</b><p className="mt-1 text-xs text-muted">{t(lang,"opsDetail")}</p></div><span className="flex items-center gap-2 rounded-full bg-neon-dim px-3 py-2 text-[11px] font-bold text-neon"><ShieldCheck size={15}/>{t(lang,"opsOn")}</span></div></div><button onClick={()=>setMarketing(!marketing)} role="switch" aria-checked={marketing} className="flex min-h-20 w-full items-center justify-between rounded-2xl border border-line bg-surface/80 p-4 text-left"><span><b className="text-sm">{t(lang,"marketing")}</b><span className="mt-1 block text-xs text-muted">{t(lang,"marketingDetail")}</span></span><span className={`flex h-7 w-12 shrink-0 rounded-full p-1 transition-colors ${marketing?"justify-end bg-neon":"justify-start bg-surface-3"}`}><motion.span layout transition={{type:"spring",stiffness:500,damping:32}} className="block h-5 w-5 rounded-full bg-ink"/></span></button></div><p className="mt-4 text-center text-xs text-muted">{t(lang,"privacy")}</p></>}
+        </motion.div>
+      </AnimatePresence>
+      <ShimmerButton data-testid="onboarding-next" onClick={onNext} background="var(--color-neon)" shimmerColor="#ffffff" borderRadius="14px" className="mt-7 min-h-14 w-full border-neon px-5 font-extrabold text-on-neon shadow-[0_0_32px_-10px_var(--color-neon)]">{step===2?t(lang,"enter"):<span className="inline-flex items-center gap-2">{t(lang,"continue")} <ChevronRight size={18}/></span>}</ShimmerButton>
+    </div>
+  </main>;
 }
 
 function VenueMap({state,lang,selected,onClose}:{state:PublicState;lang:Lang;selected:string|null;onClose:()=>void}) {
   // The real Beach, Please! / NIBIRU map (vector, works offline). Tapping any point shows how crowded it is right now.
-  return <div id="pulse-map" className="h-[min(62vh,460px)] w-full scroll-mt-4"><FestivalMap facilities={state.facilities} selected={selected} onInfoClose={onClose} socialProof={state.socialProof} festivalMinute={state.clock.t} lang={lang} variant="phone" showBadge={false}/></div>;
+  return <div id="pulse-map" className="map-frame h-[min(62vh,460px)] w-full scroll-mt-20 lg:h-[min(70vh,620px)]"><FestivalMap facilities={state.facilities} selected={selected} onInfoClose={onClose} socialProof={state.socialProof} festivalMinute={state.clock.t} lang={lang} variant="phone" showBadge={false}/></div>;
 }
 
 /** Beach, Please! / NIBIRU layout switch. The live event comes from the organisers; the other one opens as a preview. */
 function VenueSwitch({pulse,lang}:{pulse:PublicPulse;lang:Lang}) {
   return <div className="px-4 pb-3 pt-2">
-    <div role="radiogroup" aria-label={t(lang,"layout")} className="grid grid-cols-2 gap-1 rounded-lg border border-line bg-surface-2 p-1">
-      {VENUE_IDS.map(id=>{const on=pulse.venueId===id,live=pulse.liveVenueId===id;return <button key={id} role="radio" aria-checked={on} onClick={()=>{if(!on)pulse.chooseVenue(id);}} className={`flex min-h-11 min-w-0 flex-col items-center justify-center rounded-md px-2 text-center transition-colors ${on?"bg-neon text-on-neon shadow-[var(--glow-neon)]":"text-ink-2"}`}>
+    <div role="radiogroup" aria-label={t(lang,"layout")} className="grid grid-cols-2 gap-1 rounded-xl border border-line bg-bg/50 p-1">
+      {VENUE_IDS.map(id=>{const on=pulse.venueId===id,live=pulse.liveVenueId===id;return <button key={id} role="radio" aria-checked={on} onClick={()=>{if(!on)pulse.chooseVenue(id);}} className={`relative z-0 flex min-h-11 min-w-0 flex-col items-center justify-center rounded-lg px-2 text-center transition-colors ${on?"text-on-neon":"text-ink-2 hover:text-ink"}`}>
+        {on&&<motion.span layoutId="p-venue-pill" transition={{type:"spring",stiffness:420,damping:34}} className="absolute inset-0 -z-10 rounded-lg bg-neon shadow-[0_0_20px_-6px_var(--color-neon)]"/>}
         <span className="flex max-w-full items-center gap-1.5 truncate text-[13px] font-extrabold">{live&&<i className={`h-1.5 w-1.5 shrink-0 rounded-full ${on?"bg-on-neon":"bg-neon"}`}/>}{VENUES[id].name}</span>
-        <span className={`max-w-full truncate text-[10px] ${on?"opacity-80":"text-muted"}`}>{VENUES[id].tagline[lang]}</span>
+        <span className={`max-w-full truncate text-[10.5px] ${on?"opacity-80":"text-muted"}`}>{VENUES[id].tagline[lang]}</span>
       </button>;})}
     </div>
-    {pulse.liveVenueId&&pulse.venueId!==pulse.liveVenueId&&<p className="mt-1.5 text-[11px] leading-snug text-muted">{t(lang,"previewHint",{venue:VENUES[pulse.liveVenueId].name})}</p>}
+    {pulse.liveVenueId&&pulse.venueId!==pulse.liveVenueId&&<p className="mt-1.5 text-[11.5px] leading-snug text-muted">{t(lang,"previewHint",{venue:VENUES[pulse.liveVenueId].name})}</p>}
   </div>;
 }
 

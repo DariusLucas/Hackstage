@@ -124,16 +124,16 @@ export function Report({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
 
   return (
     <div className="space-y-4 print:text-black">
-      <header className="flex items-end justify-between">
+      <header className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex items-baseline gap-3">
-          <h1 className="display text-[32px] leading-none">Raport post-eveniment · Ziua 2</h1>
+          <h1 className="display text-[32px] leading-none lg:text-[40px]">Raport post-eveniment · Ziua 2</h1>
           <span className="font-mono text-xs text-muted">analiză operațională</span>
         </div>
         <Btn onClick={() => window.print()}><Download size={15} />Exportă / Printează</Btn>
       </header>
 
       <div className="grid grid-cols-12 gap-4">
-        <Card className="col-span-8">
+        <Card className="col-span-12 lg:col-span-8">
           <div className="flex items-end justify-between">
             <h2 className="h-section">Presiune pe zone · live istoric</h2>
             <div className="flex gap-3">
@@ -149,7 +149,7 @@ export function Report({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
           <div className="mt-1.5 text-[10.5px] text-muted">Așteptarea maximă dintre punctele fiecărei zone, în minute · liniile verticale marchează finalul seturilor.</div>
         </Card>
 
-        <Card className="col-span-4">
+        <Card className="col-span-12 lg:col-span-4">
           <div className="flex items-baseline justify-between">
             <h2 className="h-section">Puncte sub presiune</h2>
             <span className="font-mono text-[10.5px] text-muted">top 10 vârf</span>
@@ -187,12 +187,12 @@ export function Report({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
       </Card>
 
       <div className="grid grid-cols-12 gap-4">
-        <Card className="col-span-8">
+        <Card className="col-span-12 lg:col-span-8">
           <div className="flex items-baseline justify-between">
             <h2 className="h-section">ROI estimat</h2>
             <span className="font-mono text-[10.5px] text-muted">ipoteze editabile</span>
           </div>
-          <div className="mt-3 grid grid-cols-4 gap-3">
+          <div className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
             {[
               ["Cost personal / oră (lei)", "hourly"],
               ["Personal / incident", "staff"],
@@ -223,7 +223,7 @@ export function Report({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
           <p className="mt-2 text-[11px] text-warn">Ipoteză — se validează în pilot (NIBIRU). Nu promitem cifre.</p>
         </Card>
 
-        <Card className="col-span-4">
+        <Card className="col-span-12 lg:col-span-4">
           <h2 className="h-section">Închidem bucla</h2>
           {report ? (
             <div className="mt-4 grid grid-cols-2 gap-4">

@@ -7,47 +7,54 @@
 @import "tailwindcss";
 
 @theme {
-  /* surfaces (dark only — festival at night; the app has no light theme) */
-  --color-bg: #05070a;          /* page background, matches site theme-color */
-  --color-bg-deep: #020302;     /* behind map / lock screen */
-  --color-surface: #0b0f14;     /* cards */
-  --color-surface-2: #121820;   /* raised cards, inputs */
-  --color-surface-3: #1a222d;   /* hover, active rows */
-  --color-navy: #081631;        /* brand navy from logo: hero panels, phone wallpaper */
-  --color-navy-2: #0f2350;
-  --color-line: rgb(255 255 255 / 0.08);      /* hairline borders */
-  --color-line-strong: rgb(255 255 255 / 0.16);
+  /* "Costinești after midnight": the Black Sea at night is the canvas, the stage lights are the only colour.
+     Surfaces are sea-ink blues (not flat black); neon green = live / act; stage violet = the stage itself. */
+  --color-bg: #070b18;          /* sea ink: page background */
+  --color-bg-deep: #03050c;     /* behind map / lock screen */
+  --color-surface: #0d1324;     /* panels */
+  --color-surface-2: #141b31;   /* raised rows, inputs */
+  --color-surface-3: #1d2641;   /* hover, active rows */
+  --color-navy: #0b1a3d;        /* brand navy from logo: hero panels */
+  --color-navy-2: #16275a;
+  --color-line: rgb(170 190 255 / 0.09);      /* hairline borders */
+  --color-line-strong: rgb(170 190 255 / 0.18);
 
   /* text */
-  --color-ink: #f5f7fa;         /* primary text */
-  --color-ink-2: #c9d1dc;       /* secondary */
-  --color-muted: #8a94a6;       /* labels, captions (>= 4.5:1 on bg) */
-  --color-on-neon: #05070a;     /* text on neon buttons */
+  --color-ink: #f2f4ff;         /* primary text */
+  --color-ink-2: #c4cae3;       /* secondary */
+  --color-muted: #8c94b3;       /* labels, captions (>= 4.5:1 on every surface) */
+  --color-on-neon: #04120a;     /* text on neon buttons */
 
   /* brand accent */
-  --color-neon: #00ff00;        /* primary accent, CTAs, live dot, "Pulse" line */
-  --color-neon-soft: #56ff50;   /* hover / secondary neon */
-  --color-neon-dim: #0a3d0a;    /* tinted backgrounds for neon chips */
+  --color-neon: #00ff00;        /* Beach, Please! laser green: live, primary action */
+  --color-neon-soft: #56ff50;
+  --color-neon-dim: #0a3d12;
+  --color-stage: #a259ff;       /* stage violet (the BP stages on the map): hero light, wheel, highlights */
+  --color-stage-soft: #c39bff;
+  --color-stage-dim: #23124a;
 
-  /* status / queue severity (also the heat scale, low -> high) */
+  /* status / queue severity (also the heat scale, low -> high). Shared with the map: do not change. */
   --color-ok: #00ff00;          /* Mică  / wait < 5 min */
   --color-ok-2: #b6ff00;
   --color-warn: #ffd60a;        /* Medie / wait 5–15 min */
   --color-hot: #ff8a00;
   --color-crit: #ff2d2d;        /* Mare  / wait > 15 min, severity 4 */
-  --color-info: #00f2ea;        /* informational, AI suggestions (site uses #00f2ea) */
-  --color-ai: #cc39a4;          /* AI badge accent (site uses #cc39a4) — use sparingly */
+  --color-info: #00f2ea;        /* informational, AI suggestions */
+  --color-ai: #cc39a4;          /* AI badge accent — use sparingly */
 
-  /* type */
-  --font-display: "Anton", "Impact", "Arial Narrow", sans-serif;     /* stand-in for site's "gravity" */
-  --font-sans: "Montserrat", ui-sans-serif, system-ui, sans-serif;
+  /* type: Anton = festival poster (artist names, page titles, hero numbers);
+     Onest = interface (Latin + Romanian + Bulgarian Cyrillic + Hungarian); JetBrains Mono = live numbers only. */
+  --font-display: "Anton", "Impact", "Arial Narrow", sans-serif;
+  --font-sans: "Onest", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Consolas, monospace;
+  --font-map: "Montserrat", ui-sans-serif, system-ui, sans-serif; /* the map keeps its own face */
 
-  /* radius (site --radius: .625rem) */
+  /* radius: small for controls, large for the few hero surfaces */
   --radius-sm: 0.375rem;
   --radius-md: 0.625rem;
-  --radius-lg: 0.5rem;
-  --radius-xl: 1.5rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1.25rem;
+  --radius-2xl: 1.75rem;
 
   /* motion */
   --ease-snap: cubic-bezier(0.2, 0.9, 0.1, 1);
@@ -55,7 +62,25 @@
 
   --animate-ping-slow: pulse-ping 2.4s var(--ease-out-expo) infinite;
   --animate-live: live-blink 1.4s steps(2, jump-none) infinite;
+
+  /* Magic UI component animations (from the Magic UI registry) */
+  --animate-marquee: marquee var(--duration) infinite linear;
+  --animate-marquee-vertical: marquee-vertical var(--duration) linear infinite;
+  --animate-shimmer-slide: shimmer-slide var(--speed) ease-in-out infinite alternate;
+  --animate-spin-around: spin-around calc(var(--speed) * 2) infinite linear;
+  --animate-beam-sway: beam-sway 9s ease-in-out infinite alternate;
 }
+
+@keyframes marquee { from { transform: translateX(0); } to { transform: translateX(calc(-100% - var(--gap))); } }
+@keyframes marquee-vertical { from { transform: translateY(0); } to { transform: translateY(calc(-100% - var(--gap))); } }
+@keyframes shimmer-slide { to { transform: translate(calc(100cqw - 100%), 0); } }
+@keyframes spin-around {
+  0% { transform: translateZ(0) rotate(0); }
+  15%, 35% { transform: translateZ(0) rotate(90deg); }
+  65%, 85% { transform: translateZ(0) rotate(270deg); }
+  100% { transform: translateZ(0) rotate(360deg); }
+}
+@keyframes beam-sway { from { transform: rotate(var(--beam-from, -8deg)); } to { transform: rotate(var(--beam-to, 8deg)); } }
 
 @keyframes pulse-ping {
   0% { transform: scale(0.6); opacity: 0.7; }
@@ -76,6 +101,9 @@
   --glow-neon: 0 0 0 1px rgb(0 255 0 / 0.55);
   --glow-crit: 0 0 0 1px rgb(255 45 45 / 0.6);
   --shadow-card: none;
+  --glow-stage: 0 0 0 1px rgb(162 89 255 / 0.55);
+  /* panel light: a 1px top highlight, as if lit from the stage above. Not a drop shadow. */
+  --panel-light: inset 0 1px 0 rgb(200 215 255 / 0.05);
   --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.05'/%3E%3C/svg%3E");
 }
 
@@ -109,14 +137,56 @@ body {
   color: var(--color-ink);
 }
 
-/* Instrument label: mono, small, quiet. Replaces tracked-out Montserrat eyebrows. */
+/* Quiet label: small sentence-case sans in the muted colour (was tracked-out mono caps). */
 .label-mono {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-family: var(--font-sans);
+  font-size: 11.5px;
   font-weight: 500;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  letter-spacing: 0;
+  line-height: 1.3;
   color: var(--color-muted);
+}
+
+/* Panels: sea-ink hull with a faint top highlight. One treatment, used by Card. */
+.panel {
+  background: linear-gradient(180deg, rgb(20 27 49 / 0.72), rgb(13 19 36 / 0.86));
+  box-shadow: var(--panel-light);
+  backdrop-filter: blur(10px);
+}
+
+/* Frosted chrome for bars that float over content (top bars, tab bars, sheets) */
+.glass {
+  background: rgb(7 11 24 / 0.72);
+  backdrop-filter: blur(16px) saturate(1.3);
+  -webkit-backdrop-filter: blur(16px) saturate(1.3);
+}
+
+/* Night haze behind the apps: two stage lights over the sea. Fixed, so content scrolls over it. */
+.night-haze {
+  position: fixed; inset: 0; pointer-events: none; z-index: 0;
+  background:
+    radial-gradient(60vmax 40vmax at 12% -8%, rgb(162 89 255 / 0.16), transparent 62%),
+    radial-gradient(50vmax 36vmax at 100% 110%, rgb(0 255 0 / 0.06), transparent 60%),
+    radial-gradient(80vmax 50vmax at 50% 120%, rgb(22 39 90 / 0.55), transparent 70%);
+}
+
+/* The map keeps its own typeface and look whatever the app around it does. */
+.map-frame { font-family: var(--font-map); }
+
+/* 3D helpers */
+.preserve-3d { transform-style: preserve-3d; }
+.perspective-near { perspective: 900px; }
+.perspective-far { perspective: 1800px; }
+
+/* Stage light beam (decorative, used in heroes) */
+.stage-beam {
+  position: absolute; top: -20%; width: 34%; height: 150%;
+  transform-origin: 50% 0%;
+  background: linear-gradient(180deg, rgb(195 155 255 / 0.34), rgb(162 89 255 / 0.08) 55%, transparent 80%);
+  clip-path: polygon(46% 0, 54% 0, 100% 100%, 0 100%);
+  filter: blur(6px);
+  mix-blend-mode: screen;
+  pointer-events: none;
 }
 
 /* Grain overlay for hero/brand surfaces */
@@ -129,34 +199,19 @@ body {
 :focus-visible { outline: 2px solid var(--color-neon); outline-offset: 2px; }
 
 ::selection {
-  background: var(--color-neon-dim);
+  background: var(--color-stage-dim);
   color: var(--color-ink);
 }
 
-/* Browser surfaces: thin dark scrollbars & quiet dark MapLibre attribution */
+/* Browser surfaces: thin dark scrollbars */
 * {
   scrollbar-width: thin;
-  scrollbar-color: rgb(255 255 255 / 0.14) transparent;
+  scrollbar-color: rgb(170 190 255 / 0.16) transparent;
 }
 *::-webkit-scrollbar { width: 6px; height: 6px; }
 *::-webkit-scrollbar-track { background: transparent; }
 *::-webkit-scrollbar-thumb { background: rgb(255 255 255 / 0.14); border-radius: 999px; }
 *::-webkit-scrollbar-thumb:hover { background: rgb(255 255 255 / 0.24); }
-
-.maplibregl-ctrl-attrib.maplibregl-compact,
-.maplibregl-ctrl-attrib {
-  background: rgb(5 7 10 / 0.72) !important;
-  color: var(--color-muted) !important;
-  border: 1px solid var(--color-line);
-  border-radius: 6px !important;
-  backdrop-filter: blur(6px);
-  font-size: 10px !important;
-}
-.maplibregl-ctrl-attrib a { color: var(--color-muted) !important; }
-.maplibregl-ctrl-attrib-button {
-  background-color: transparent !important;
-  filter: invert(0.75);
-}
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

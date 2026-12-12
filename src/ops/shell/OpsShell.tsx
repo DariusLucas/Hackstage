@@ -7,7 +7,7 @@ import { LINEUP, VENUES, VENUE_IDS } from "@shared/venue";
 import type { VenueId } from "@shared/types";
 import { NumberTicker } from "@/components/magicui/number-ticker";
 import { useVenue } from "@/lib/useVenue";
-import { PulseMark } from "@/ui/Logo";
+import { Logo } from "@/ui/Logo";
 import { createMockWorld } from "../dev/mock";
 import { useOpsPulse } from "../data";
 
@@ -120,9 +120,9 @@ function OpsShellContent({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
   // keep activeDevices series sampled even while header stays compact
   useSeries("activeDevices", w.stats.activeDevices, 60);
 
-  const mark = (
-    <motion.span key={beat} className="block" animate={reduce ? { scale: 1 } : { scale: [1, 1.08, 1], filter: ["drop-shadow(0 0 0 transparent)", "drop-shadow(0 0 9px var(--color-neon))", "drop-shadow(0 0 0 transparent)"] }} transition={{ duration: .42 }}>
-      <PulseMark size={30} />
+  const mark = (size: number) => (
+    <motion.span key={beat} className="block" animate={reduce ? { scale: 1 } : { scale: [1, 1.05, 1], filter: ["drop-shadow(0 0 0 transparent)", "drop-shadow(0 0 9px var(--color-neon))", "drop-shadow(0 0 0 transparent)"] }} transition={{ duration: .42 }}>
+      <Logo size={size} ecg glow />
     </motion.span>
   );
   const incidentBadge = (to: string) => to === "/ops/incidente" && openCount > 0 && (
@@ -149,7 +149,7 @@ function OpsShellContent({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
 
       {/* desktop rail */}
       <aside className="glass fixed inset-y-0 left-0 z-30 hidden w-[88px] flex-col items-center border-r border-line py-3 lg:flex">
-        <Link to="/ops" className="mb-5 mt-1" aria-label="Pulse Live">{mark}</Link>
+        <Link to="/ops" className="mb-6 mt-3" aria-label="Pulse Live">{mark(30)}</Link>
         <nav className="flex w-full flex-col items-center gap-1 px-2">
           {nav.map(([to, label, Icon, title]) => {
             const active = isActive(to);
@@ -169,7 +169,7 @@ function OpsShellContent({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
 
       {/* top bar */}
       <header className="glass fixed left-0 right-0 top-0 z-20 flex h-14 items-center gap-2 border-b sm:gap-3 border-line px-3 lg:left-[88px] lg:gap-4 lg:px-5">
-        <Link to="/ops" className="lg:hidden" aria-label="Pulse Live">{mark}</Link>
+        <Link to="/ops" className="lg:hidden" aria-label="Pulse Live">{mark(26)}</Link>
         <div className="hidden items-center gap-3 lg:flex">
           <VenueSwitch venue={venue} onPick={(id) => pulse.setVenue(id)} />
           <span className="hidden text-[12.5px] text-muted 2xl:inline">{VENUES[venue].tagline[lang]}</span>

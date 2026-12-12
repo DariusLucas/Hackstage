@@ -41,6 +41,8 @@ const T = {
 export interface Crowd { level: number; fill: number; headline?: string; detail?: string; trend?: "up" | "down" | "flat"; source: string; closed?: boolean }
 
 export const levelOfWait = (w: number) => w < 1 ? 0 : w < 5 ? 1 : w <= 15 ? 2 : w <= 25 ? 3 : 4;
+/** organizer data: waits run 0-20 min (worst red case ~20), so the scale is tighter */
+const levelOfManualWait = (w: number) => w < 1 ? 0 : w < 5 ? 1 : w <= 10 ? 2 : w <= 15 ? 3 : 4;
 
 export function facilityCrowd(id: string, live: Live, lang: Lang, confirmations?: number): Crowd {
   const f = FACILITIES.find((x) => x.id === id);
@@ -90,7 +92,7 @@ export function manualCrowd(r: PlaceReading | undefined, lang: Lang, capacity?: 
     return { level: ratio < .05 ? 0 : ratio < .3 ? 1 : ratio < .6 ? 2 : ratio < .9 ? 3 : 4, fill: Math.min(1, Math.max(.04, ratio)), headline: `${rangeText(r.min, r.max, lang)} ${M.present[lang]}`, trend: r.trend, source };
   }
   const w = r.wait!;
-  return { level: levelOfWait(w.mid), fill: Math.min(1, Math.max(.04, w.mid / 30)), headline: `${waitText(w)} ${T.wait[lang]}`, detail: `${rangeText(r.min, r.max, lang)} ${T.queue[lang]}`, trend: r.trend, source };
+  return { level: levelOfManualWait(w.mid), fill: Math.min(1, Math.max(.04, w.mid / 20)), headline: `${waitText(w)} ${T.wait[lang]}`, detail: `${rangeText(r.min, r.max, lang)} ${T.queue[lang]}`, trend: r.trend, source };
 }
 
 export function areaCrowd(x: number, y: number, live: Record<string, Live>, lang: Lang): Crowd {

@@ -37,7 +37,7 @@ export function partnerStats(entries: ManualEntry[], units: Record<string, numbe
       const v = r?.mid ?? 0;
       st.avg += v / samples; if (v > st.peak) { st.peak = v; st.peakAt = t; }
       const b = Math.min(buckets - 1, Math.floor((t - t0) / BUCKET)); counts[b]++;
-      if (r?.wait) { if (r.wait.mid >= 5) st.busyMin += STEP; if (r.wait.mid > 15) st.redMin += STEP; st.personHours += (v * STEP) / 60; st.peakWait = Math.max(st.peakWait, r.wait.mid); st.waits[b] += r.wait.mid; series[i]!.inLine += v; series[i]!.maxWait = Math.max(series[i]!.maxWait, r.wait.mid); }
+      if (r?.wait) { if (r.wait.mid >= 5) st.busyMin += STEP; if (r.wait.mid > 10) st.redMin += STEP; st.personHours += (v * STEP) / 60; st.peakWait = Math.max(st.peakWait, r.wait.mid); st.waits[b] += r.wait.mid; series[i]!.inLine += v; series[i]!.maxWait = Math.max(series[i]!.maxWait, r.wait.mid); }
       else if (r) series[i]!.stages += v;
       const hour = Math.floor((18 * 60 + t) / 60) % 24;
       const hz = hours.get(hour) ?? new Map(); hours.set(hour, hz);
@@ -61,7 +61,7 @@ export function partnerStats(entries: ManualEntry[], units: Record<string, numbe
   return { t0, t1, stats, zones, hourRows, series, buckets };
 }
 
-const waitBg = (w: number) => w <= 0 ? "transparent" : w < 5 ? "color-mix(in srgb, var(--color-ok) 35%, transparent)" : w <= 15 ? "color-mix(in srgb, var(--color-warn) 70%, transparent)" : w <= 25 ? "var(--color-hot)" : "var(--color-crit)";
+const waitBg = (w: number) => w <= 0 ? "transparent" : w < 5 ? "color-mix(in srgb, var(--color-ok) 35%, transparent)" : w <= 10 ? "color-mix(in srgb, var(--color-warn) 70%, transparent)" : w <= 25 ? "var(--color-hot)" : "var(--color-crit)";
 
 /** Raport (manual mode): statistics for the whole festival site from the organizer's data, plus the partner view. */
 export function Partners({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
@@ -90,7 +90,7 @@ export function Partners({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
   const lineHours = data.stats.reduce((a, s) => a + s.personHours, 0);
 
   const csv = () => {
-    const rows = [["place", "area", "type", "avg_people", "peak_people", "peak_time", "minutes_wait_5plus", "minutes_wait_15plus", "person_hours_in_line", "peak_wait_min"], ...data.stats.map((s) => [s.name, zoneName(s.zoneId), s.group, Math.round(s.avg), Math.round(s.peak), toClock(s.peakAt), s.busyMin, s.redMin, s.personHours.toFixed(1), s.peakWait.toFixed(1)])];
+    const rows = [["place", "area", "type", "avg_people", "peak_people", "peak_time", "minutes_wait_5plus", "minutes_wait_10plus", "person_hours_in_line", "peak_wait_min"], ...data.stats.map((s) => [s.name, zoneName(s.zoneId), s.group, Math.round(s.avg), Math.round(s.peak), toClock(s.peakAt), s.busyMin, s.redMin, s.personHours.toFixed(1), s.peakWait.toFixed(1)])];
     const text = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "text/csv" })); a.download = `pulse-raport-${w.venueId ?? ""}.csv`; a.click(); URL.revokeObjectURL(a.href);
   };
@@ -111,7 +111,7 @@ export function Partners({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-5">
         <Kpi label={m.kpiOnSite} value={n(peakOnSite.stages + peakOnSite.inLine)} sub={m.at(toClock(peakOnSite.t))} />
         <Kpi label={m.kpiInLine} value={n(peakLine.inLine)} sub={m.at(toClock(peakLine.t))} />
-        <Kpi label={m.kpiLongest} value={longest ? `~${Math.round(longest.peakWait)} min` : "–"} sub={longest ? longest.name : ""} tone={longest && longest.peakWait > 15 ? "var(--color-crit)" : undefined} />
+        <Kpi label={m.kpiLongest} value={longest ? `~${Math.round(longest.peakWait)} min` : "–"} sub={longest ? longest.name : ""} tone={longest && longest.peakWait > 10 ? "var(--color-crit)" : undefined} />
         <Kpi label={m.kpiRed} value={n(redMin)} sub="min" />
         <Kpi label={m.kpiHours} value={d1(lineHours)} sub="h" />
       </div>

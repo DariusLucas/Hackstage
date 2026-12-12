@@ -53,7 +53,7 @@ export function ManualLive({ pulse }: { pulse: ReturnType<typeof useOpsPulse> })
         </div>
 
         <div className="relative min-h-[420px] flex-1 overflow-hidden rounded-xl border border-line">
-          <MapView facilities={w.facilities} onPick={(id) => setPicked((x) => x === id ? "" : id)} selected={picked} heat labels clusters={[]} festivalMinute={w.clock.t} density={w.density} manual={readings} />
+          <MapView facilities={w.facilities} onPick={(id) => setPicked((x) => x === id ? "" : id)} selected={picked} heat labels clusters={[]} festivalMinute={w.clock.t} density={w.density} manual={readings} manualEntries={view.entries} manualUnits={view.units} />
           {empty && (
             <div className="pointer-events-none absolute inset-0 grid place-items-center p-4">
               <div className="pointer-events-auto max-w-md rounded-2xl border border-line-strong bg-bg/90 p-5 text-center shadow-2xl backdrop-blur-md">

@@ -92,7 +92,7 @@ describe("crowd reports", () => {
     expect(out[place]?.reports).toBe(1);
     const stage = "stage:" + STAGES[0]!.id;
     add(s, "z", stage, "packed", 101);
-    expect(withReports({}, s, 102, VENUE_ID)[stage]).toBeUndefined(); // a "packed" report never becomes a crowd size
+    expect(withReports({}, s, 102, VENUE_ID)[stage]).toMatchObject({ mid: 0, reports: 1, issue: "packed", source: "reports" }); // a report, never a crowd size
     expect(withReports({}, s, 140, VENUE_ID)[place]).toBeUndefined();
   });
 });

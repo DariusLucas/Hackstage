@@ -48,6 +48,8 @@ export interface PlaceReading {
   lastT: number;
   /** source "reports": how many people reported (there is no headcount then) */
   reports?: number;
+  /** source "reports" at a stage: the problem people reported (no headcount) */
+  issue?: "packed" | "help";
   /** a later entry exists (e.g. a button forecast still playing out) */
   upcoming: boolean;
 }

@@ -50,15 +50,31 @@ describe("engine acceptance",()=>{
   expect(world.endedSlots.size).toBe(LINEUP.filter(slot=>slot.end>=125).length);
   expect(new Set(world.endedSlots).size).toBe(world.endedSlots.size);
  });
- it("chooses a staffed redirect whose simulated improvement is clear on the worst wave cluster",()=>{
+ it("opens an incident on the worst wave place with no proposed fix, and previews a phone redirect only on request",()=>{
   const world=createWorld({seed:7,startT:125});world.speed=60;world.demo({type:"end_set_now"});
   for(let minute=0;minute<9;minute++)world.tick(1);
   const cluster=world.clusters.find(c=>c.facilityId==="wc_berarie");
   expect(cluster).toBeDefined();
-  expect(cluster!.fix.staffDelta).toBeGreaterThan(0);
-  expect(cluster!.fix.redirect?.shares.length).toBeGreaterThan(0);
-  expect(cluster!.fix.simulatedDeltaMin).toBeLessThanOrEqual(-5);
-  expect(cluster!.fix.simulatedDeltaMin).toBeGreaterThanOrEqual(-12);
+  expect(cluster).not.toHaveProperty("fix");
+  const preview=world.previewRedirect("wc_berarie",12)!;
+  expect(preview.phones).toBe(12);
+  expect(preview.plan.shares.length).toBeGreaterThan(0);
+  expect(world.activeRedirects).toHaveLength(0);
+  const sent=world.sendRedirect("wc_berarie",12)!;
+  expect(sent.shares.every(s=>s.facilityId!=="wc_berarie")).toBe(true);
+  expect(world.snapshot().redirects).toHaveLength(1);
+ });
+ it("Rezolvat drains the simulated queue and does not reopen on the same old reports",()=>{
+  const world=createWorld({seed:7,startT:125});world.speed=60;world.demo({type:"end_set_now"});
+  for(let minute=0;minute<9;minute++)world.tick(1);
+  const cluster=world.clusters.find(c=>c.facilityId==="wc_berarie"&&c.status!=="resolved")!;
+  const before=world.facilities.find(f=>f.id==="wc_berarie")!.waitMin;
+  world.resolveCluster(cluster.id);
+  expect(world.facilities.find(f=>f.id==="wc_berarie")!.waitMin).toBeLessThan(before/2);
+  world.tick(1);
+  expect(world.clusters.filter(c=>c.facilityId==="wc_berarie"&&c.status!=="resolved")).toHaveLength(0);
+  for(let minute=0;minute<12;minute++)world.tick(1);
+  expect(world.facilities.find(f=>f.id==="wc_berarie")!.staffBoost).toBe(0);
  });
  it("validates bot reports strictly (75-95% band), keeps volume alive and lenient mode only validates humans",()=>{
   const w=createWorld({seed:7,startT:325,demoLenient:true});w.speed=60;
@@ -99,11 +115,13 @@ describe("engine acceptance",()=>{
 
  it("ranks the report by observed peak and names the artist trigger and 25-minute window",()=>{
   const report=buildPostEventReport([{t:134,waits:{}},{t:135,waits:{wc_food:4,wc_berarie:18}}],[],FACILITIES,new Map(),LINEUP,2,4);
-  expect(report.topProblems[0]).toMatchObject({facilityId:"wc_berarie",peakWaitMin:18,criticalMinutes:1,recommendation:"+2 cabine"});
+  expect(report.topProblems[0]).toMatchObject({facilityId:"wc_berarie",peakWaitMin:18,criticalMinutes:1,afterArtist:"Swae Lee"});
+  expect(report.topProblems[0]).not.toHaveProperty("recommendation");
   expect(report.topProblems[0]?.pattern).toContain("dup\u0103 setul Swae Lee (Beach, Please! Stage), 20:15\u201320:40");
   expect(report.narrative).toContain("18 minute");
   expect(report.narrative).toContain("2 bucle");
   expect(report.narrative).toContain("4 minute");
+  expect(report.narrative).not.toMatch(/cabine|barmani|ediție/);
  });
  it("uses correct minute and person plurals in all four languages",()=>{
   const place={ro:"de lângă Lidl",en:"by Lidl",bg:"до Lidl",hu:"a Lidl mellett"};

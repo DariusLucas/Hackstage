@@ -136,14 +136,14 @@ export interface RedirectPlan {
   skippedReason?: "spread_too_small" | "no_capacity" | "cooldown";
 }
 
-export interface RecommendedFix {
-  where: string;     // facility short name / zone
-  what: string;      // RO, imperative: "Deschide 2 cabine extra"
-  who: string;       // "Echipa Sanitar B (2 pers.)"
-  staffDelta?: number;
-  redirect?: RedirectPlan;
-  simulatedDeltaMin: number;      // projected change of max wait in cluster (negative = better)
-  requiresHumanApproval: boolean; // always true for safety / access messages
+/** A phone redirect the organizer sent (never suggested by PULSE): people split over less busy places of the same kind. */
+export interface ActiveRedirect {
+  fromFacilityId: string;
+  kind: FacilityKind;
+  shares: { facilityId: string; share: number }[];
+  sentAt: number;
+  until: number;
+  phones: number; // phones that received the message
 }
 
 export type IncidentKind = "queue" | "access" | "safety" | "cleanliness";
@@ -156,11 +156,13 @@ export interface IncidentCluster {
   reportCount: number;
   humanReportCount: number;
   openedAt: number;
+  /** open -> assigned ("Preluat": an organizer took it, with an optional note) -> resolved ("Rezolvat"). */
   status: "open" | "assigned" | "resolved";
+  /** The organizer's own note when taking the incident ("Preluat"). */
   assignedTo?: string;
   resolvedAt?: number;
-  fix: RecommendedFix;
-  aiSummary?: string;   // 1–2 sentences, RO
+  /** When an organizer sent the phone redirect for this place, if they did. */
+  redirectedAt?: number;
   afterArtist?: string; // set that triggered the wave
 }
 
@@ -193,7 +195,8 @@ export interface DeviceProfile {
 }
 
 export interface PostEventReport {
-  topProblems: { rank: number; facilityId: string; pattern: string; peakWaitMin: number; criticalMinutes: number; topTicket: TicketType; recommendation: string }[];
+  /** What happened, where and after which set. Patterns only: PULSE does not recommend fixes. */
+  topProblems: { rank: number; facilityId: string; pattern: string; peakWaitMin: number; criticalMinutes: number; topTicket: TicketType; peakAt: number; fromT: number; toT: number; afterArtist?: string; stageName?: string }[];
   heat: { facilityId: string; buckets: number[] }[];
   bucketStartT: number;
   bucketMin: number;
@@ -331,6 +334,8 @@ export interface WorldSnapshot {
   wheel: WheelConfig;
   planB?: PlanBResult;
   ab?: AbRun;
+  /** Phone redirects the organizer sent that are still running. */
+  redirects?: ActiveRedirect[];
   /** Last 120 fest-min, one sample per fest-min (oldest first). Seeds ops charts/sparklines. */
   series?: SeriesSample[];
 }
@@ -377,7 +382,12 @@ export interface ClientToServer {
 
   "ops:cluster:assign": (p: { clusterId: string; team: string }) => void;
   "ops:cluster:resolve": (p: { clusterId: string }) => void;
-  "ops:fix:approve": (p: { clusterId: string }) => void; // applies staffDelta + sends redirect
+  /** Organizer tool: preview the phone redirect for a place (nothing is sent). */
+  "ops:redirect:preview": (p: { facilityId: string }, ack: (r: RedirectPreview | null) => void) => void;
+  /** Organizer tool: send the phone redirect the organizer just previewed. */
+  "ops:redirect:send": (p: { facilityId: string }, ack: (r: { ok: boolean; phones: number }) => void) => void;
+  "ops:assist:lang": (p: { lang: "ro" | "en" }) => void;
+  "ops:assist:ask": (p: { id: string; text: string; lang: "ro" | "en"; preset?: { kind: string; placeId?: string } }) => void;
   "ops:planb:run": (p: { scenario: PlanBScenario }) => void;
   "ops:planb:toggle": (p: { compensationId: string; enabled: boolean }) => void;
   "ops:planb:approve": (p: { messageIndex: number }) => void;
@@ -386,6 +396,16 @@ export interface ClientToServer {
   "ops:ab:run": (p: { kind: FacilityKind }) => void;
   "ops:demo": (a: DemoAction) => void;
   "ops:venue": (p: { venueId: VenueId }) => void; // switch the live layout (resets the world)
+}
+
+/** What the organizer sees before sending a phone redirect. */
+export interface RedirectPreview {
+  facilityId: string;
+  kind: FacilityKind;
+  waitMin: number;
+  plan: RedirectPlan;
+  nearby: { facilityId: string; waitMin: number }[];
+  phones: number; // consenting phones that would get the message now
 }
 
 export interface ServerToClient {
@@ -398,4 +418,8 @@ export interface ServerToClient {
   notice: (n: PublicState["notices"][number]) => void; // Plan B broadcast to phones
   "demo:wifi": (down: boolean) => void;
   "demo:reset": () => void;
+  "assist:briefing": (b: unknown) => void;   // ops: shared/assist/types Briefing
+  "assist:chunk": (p: { id: string; text: string }) => void;
+  "assist:done": (p: unknown) => void;       // ops: shared/assist/types AssistAnswer
+  "assist:status": (p: unknown) => void;     // ops: shared/assist/types AssistStatus
 }

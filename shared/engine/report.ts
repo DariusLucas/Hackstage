@@ -26,7 +26,8 @@ export function buildPostEventReport(
       facilityId: f.id,
       pattern: trigger ? `dup\u0103 setul ${trigger.artist} (${stage?.name ?? "scen\u0103"}), ${from}\u2013${to}` : `interval ${from}\u2013${to}`,
       peakWaitMin: Math.round(peak), criticalMinutes: critical, topTicket,
-      recommendation: f.kind === "toilet" ? `+${Math.max(1, Math.ceil(peak / 10))} cabine` : f.kind === "bar" ? "+2 barmani \u00een v\u00e2rf" : "Preg\u0103te\u0219te capacitate suplimentar\u0103",
+      peakAt, fromT: trigger?.end ?? Math.max(0, peakAt - 25), toT: trigger ? trigger.end + 25 : peakAt,
+      afterArtist: trigger?.artist, stageName: trigger ? stage?.name : undefined,
     };
   }).filter(problem => problem.peakWaitMin > 0)
     .sort((a, b) => b.peakWaitMin - a.peakWaitMin || b.criticalMinutes - a.criticalMinutes)
@@ -40,9 +41,10 @@ export function buildPostEventReport(
   }) }));
   const worst = problems[0];
   const triggered = problems.find(problem => problem.pattern.startsWith("dup\u0103 setul"));
+  // Patterns only (when, where, after which set, how long): PULSE does not recommend fixes.
   const narrative = worst
-    ? `Punctul cu cea mai mare presiune a fost ${facilities.find(f => f.id === worst.facilityId)?.short}, cu un vârf de ${worst.peakWaitMin} minute (${worst.pattern}). Au fost închise ${loopsClosed} bucle, iar timpul median de rezolvare a fost ${medianResolveMin} minute.\n\n${triggered && triggered.facilityId !== worst.facilityId ? `Un alt val a urmat ${triggered.pattern}. ` : ""}Pentru următoarea ediție, ${worst.recommendation} și verifică timpul de așteptare în aceeași fereastră de 25 de minute după set.`
-    : `Nu s-au înregistrat cozi în fereastra raportului. Au fost închise ${loopsClosed} bucle, iar timpul median de rezolvare a fost ${medianResolveMin} minute.\n\nPăstrează monitorizarea punctelor și compară următoarele raportări cu fereastra de 25 de minute după fiecare set.`;
+    ? `Punctul cu cea mai mare presiune a fost ${facilities.find(f => f.id === worst.facilityId)?.short}, cu un vârf de ${worst.peakWaitMin} minute (${worst.pattern}). Au fost închise ${loopsClosed} bucle, iar timpul median de rezolvare a fost ${medianResolveMin} minute.${triggered && triggered.facilityId !== worst.facilityId ? ` Un alt val a urmat ${triggered.pattern}.` : ""}`
+    : `Nu s-au înregistrat cozi în fereastra raportului. Au fost închise ${loopsClosed} bucle, iar timpul median de rezolvare a fost ${medianResolveMin} minute.`;
   return { topProblems: problems, heat, bucketStartT: 0, bucketMin, narrative,
     totals: { reports: reports.length, validatedReports: reports.filter(r => r.validated).length, questionsSent: 0, loopsClosed, medianResolveMin } };
 }

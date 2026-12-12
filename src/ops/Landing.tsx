@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as R
 import { Link } from "react-router-dom";
 import { motion, useMotionValue, useReducedMotion, useScroll, useSpring, useTransform } from "motion/react";
 import { ArrowRight, Megaphone, Radio, Smartphone, Users } from "lucide-react";
-import { QRCodeSVG } from "qrcode.react";
 import { Logo, PulseMark } from "@/ui/Logo";
 import { AnimatedBeam } from "@/components/magicui/animated-beam";
 import { Iphone } from "@/components/magicui/iphone";
@@ -125,7 +124,6 @@ function SignalFlow() {
 
 export default function Landing() {
   const reduce = useReducedMotion();
-  const phoneUrl = `${window.location.origin}/p`;
   const hero = useRef<HTMLElement>(null);
   const { scrollYProgress } = useScroll({ target: hero, offset: ["start start", "end start"] });
   const beamsY = useTransform(scrollYProgress, [0, 1], [0, reduce ? 0 : 220]);
@@ -156,9 +154,6 @@ export default function Landing() {
         <motion.div style={{ y: titleY, opacity: titleOpacity }}>
           <p className="text-[14px] font-medium text-stage-soft">Beach, Please! și NIBIRU, Costinești</p>
           <h1 className="display mt-4 text-[clamp(3.4rem,9vw,8rem)] leading-[.86]">Sistemul nervos al festivalului.</h1>
-          <p className="mt-7 max-w-[540px] text-[17px] leading-[1.65] text-ink-2">
-            Pulse vede unde se formează cozile înainte să se vadă din scenă, trimite oamenii proporțional ca să nu apară cozi noi și le spune celor care au raportat când problema a fost rezolvată.
-          </p>
           <div className="mt-9 flex flex-wrap items-center gap-5">
             <Link to="/ops" className="group inline-flex items-center gap-2 rounded-xl bg-neon px-5 py-3.5 text-[14.5px] font-semibold text-on-neon shadow-[0_0_40px_-10px_var(--color-neon)] transition hover:bg-neon-soft">Deschide dashboard-ul <ArrowRight size={16} className="transition-transform group-hover:translate-x-0.5" /></Link>
             <Link to="/p" className="text-[14.5px] text-ink underline decoration-line-strong underline-offset-[6px] hover:decoration-ink">Intră ca participant</Link>
@@ -200,13 +195,9 @@ export default function Landing() {
     <section className="relative mx-auto max-w-[1180px] px-5 pb-16 lg:px-12">
       <div className="flex flex-col items-start justify-between gap-8 rounded-3xl border border-line bg-gradient-to-br from-navy to-surface p-8 sm:flex-row sm:items-center lg:p-12">
         <div>
-          <h2 className="display text-[clamp(2rem,4vw,3.25rem)] leading-[1]">Scanează și răspunde la prima întrebare.</h2>
-          <p className="mt-3 max-w-md text-[15px] leading-relaxed text-ink-2">Pe telefon, aplicația publicului se deschide direct. Fără cont, fără număr de telefon.</p>
-          <p className="mt-4 break-all font-mono text-[12px] text-muted">{phoneUrl.replace(/^https?:\/\//, "")}</p>
+          <h2 className="display text-[clamp(2rem,4vw,3.25rem)] leading-[1]">Date reale, fără hardware nou.</h2>
         </div>
-        <figure className="w-[196px] shrink-0 rounded-2xl bg-white p-3 shadow-[0_0_60px_-20px_var(--color-neon)]">
-          <QRCodeSVG value={phoneUrl} size={172} className="h-auto w-full" />
-        </figure>
+        <Link to="/ops/simulare" className="inline-flex h-12 shrink-0 items-center gap-2 rounded-xl bg-neon px-5 text-[15px] font-extrabold text-on-neon">Introdu date <ArrowRight size={16} /></Link>
       </div>
       <footer className="mt-8 flex flex-wrap justify-between gap-2 text-[12px] text-muted"><span>Concept pentru Beach, Please! și NIBIRU, hackstage.ai 2026</span><span>Română, English, Български, Magyar</span></footer>
     </section>

@@ -161,7 +161,6 @@ export function Report({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
             </div>
           </div>
           <div className="mt-3 h-[285px]"><ZonePressureChart rows={zoneRows} lang={lang} /></div>
-          <div className="mt-1.5 text-[10.5px] text-muted">{t.zonesNote}</div>
         </Card>
 
         <Card className="col-span-12 lg:col-span-4">
@@ -182,7 +181,6 @@ export function Report({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
               </BarChart>
             </ResponsiveContainer>
           </div>
-          {report && <p className="mt-1.5 text-[10.5px] text-muted">{t.pointsNote}</p>}
         </Card>
       </div>
 

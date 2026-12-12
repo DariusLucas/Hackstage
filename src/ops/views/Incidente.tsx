@@ -132,7 +132,6 @@ export function Incidents({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) 
         <div className="grid grid-cols-12 gap-3">
           <Card className="col-span-12 lg:col-span-4 h-[290px] p-3.5">
             <h2 className="h-section">{t.perPlace}</h2>
-            <p className="mt-0.5 text-[11px] text-muted">{t.colorHint}</p>
             <div className="mt-2 h-[215px]">
               {facilityData.length ? (
                 <ResponsiveContainer width="100%" height="100%">
@@ -155,7 +154,6 @@ export function Incidents({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) 
 
           <Card className="col-span-12 lg:col-span-3 h-[290px] p-3.5">
             <h2 className="h-section">{t.timeTo}</h2>
-            <p className="mt-0.5 text-[11px] text-muted">{t.minutesDist}</p>
             <div className="mt-2 h-[215px]">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={buckets} margin={{ left: -22, right: 6, top: 8, bottom: 0 }}>
@@ -172,7 +170,6 @@ export function Incidents({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) 
           <Card className="col-span-12 lg:col-span-5 h-[290px] p-3.5">
             <div className="flex items-baseline justify-between">
               <h2 className="h-section">{t.flow}</h2>
-              <span className="font-mono text-[10px] text-muted">{t.flowHint}</span>
             </div>
             <div className="mt-2"><SignalSankey world={world} height={215} /></div>
           </Card>

@@ -167,7 +167,6 @@ export function PlanB({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
         {!plan ? (
           <Card className="flex min-h-[72vh] flex-col items-center justify-center text-center">
             <h2 className="display text-3xl">{t.prepare}</h2>
-            <p className="mt-2 max-w-md text-sm text-muted">{t.prepareText}</p>
           </Card>
         ) : (
           <>
@@ -251,7 +250,6 @@ export function PlanB({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
             <Card>
               <div className="flex items-baseline justify-between">
                 <h2 className="h-section">{t.costs}</h2>
-                <span className="font-mono text-[11px] text-muted">{t.costsHint}</span>
               </div>
               <div className="mt-2.5 h-[110px]">
                 <ResponsiveContainer width="100%" height="100%">

@@ -39,7 +39,6 @@ export function RedirectDialog({ pulse, facilityId, onClose }: { pulse: OpsPulse
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2 className="text-[16px] font-semibold">{t.title}</h2>
-                <p className="mt-1 text-[12.5px] leading-snug text-muted">{t.lead}</p>
               </div>
               <button type="button" onClick={onClose} aria-label={t.close} className="text-muted hover:text-ink"><X size={16} /></button>
             </div>

@@ -105,6 +105,8 @@ export interface FacilityState {
   status: FacilityStatus; // ok <5, busy 5–15, critical >15 min
   lastHumanReportAt?: number;
   staffBoost: number;   // extra servers assigned by ops (0..n)
+  /** manual data mode: nobody entered anything for this place yet */
+  noData?: boolean;
 }
 
 export interface Report {
@@ -392,6 +394,8 @@ export interface WorldSnapshot {
   redirects?: ActiveRedirect[];
   /** Aggregated opt-in locations (heat map + zone numbers). */
   density?: LocationDensity;
+  /** Manual data mode (MVP): the organizer's own entries and what they add up to. */
+  manual?: import("./engine/manual").ManualView;
   /** Last 120 fest-min, one sample per fest-min (oldest first). Seeds ops charts/sparklines. */
   series?: SeriesSample[];
 }
@@ -409,7 +413,7 @@ export interface SeriesSample {
 export interface PublicState {
   venueId?: VenueId;
   clock: { t: number };
-  facilities: Pick<FacilityState, "id" | "waitMin" | "status" | "trend">[];
+  facilities: Pick<FacilityState, "id" | "waitMin" | "status" | "trend" | "noData">[];
   nextWave?: WorldSnapshot["nextWave"];
   lineup: LineupSlot[];
   socialProof: Record<string, number>; // facilityId -> confirmations in last 15 min
@@ -419,6 +423,8 @@ export interface PublicState {
   wheelOdds?: { prizeId: string; name: L10n; pct: number; available: boolean }[];
   /** This phone's own location sharing, shown back to the participant. */
   location?: { sharing: boolean; zoneId?: string; zoneSharing?: number; zoneSuppressed?: boolean; total?: number };
+  /** Manual data mode: per-place readings from the organizer's entries (places without data are absent). */
+  manual?: { on: true; places: Record<string, import("./engine/manual").PlaceReading> };
 }
 
 // ───────────────────────── socket.io event map ─────────────────────────

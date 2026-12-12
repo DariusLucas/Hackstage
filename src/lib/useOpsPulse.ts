@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import type { DemoAction, FacilityKind, PlanBScenario, PostEventReport, WheelConfig, Prize, RedirectPreview, VenueId, WorldSnapshot } from "../../shared/types";
 import { VENUE_ID, setVenue as setVenueLocal } from "../../shared/venue";
 import { createWorld } from "../../shared/engine";
+import type { EventKind, EventSize, ManualEntry } from "../../shared/engine/manual";
 import type { World } from "../../shared/engine";
 import { getSocket } from "./socket";
 import { makeStore } from "./store";
@@ -20,6 +21,15 @@ export interface OpsPulse {
   runPlanB(s: PlanBScenario): void; togglePlanBComp(id: string, enabled: boolean): void; approvePlanBMessage(index: number): void; sendPlanB(): void;
   updateWheel(p: Partial<Pick<WheelConfig, "dailyBudgetLei" | "spinsPerDayCap" | "enabled">> & { prizes?: Pick<Prize, "id" | "weight" | "stock" | "unitCostLei" | "dailyCap">[] }): void;
   runAb(kind: FacilityKind): void; demo(a: DemoAction): void; setVenue(id: VenueId): void; report(): Promise<PostEventReport>;
+  /** Manual data mode (MVP). All of these need the server; offline they do nothing. */
+  manual: {
+    add(input: { placeId: string; min: number; max: number; t?: number }): Promise<{ ok: boolean; error?: string }>;
+    remove(idOrGroup: string): void;
+    reset(): void;
+    event(input: { kind: EventKind; size: EventSize; anchorId: string; t?: number }): Promise<{ ok: boolean; count?: number; groupId?: string; error?: string }>;
+    setMode(on: boolean): void;
+    importData(data: { entries: Omit<ManualEntry, "id" | "venueId">[]; units?: Record<string, number> }): Promise<{ ok: boolean; count?: number }>;
+  };
 }
 
 const store = makeStore<{ ready: boolean; feed: "live" | "sim"; connected: boolean; world: WorldSnapshot | null; history: History; publicUrl: string; aiEnabled: boolean; aiModel?: string }>({ ready: false, feed: "sim", connected: false, world: null, history: [], publicUrl: location.origin, aiEnabled: false });
@@ -94,6 +104,14 @@ export function useOpsPulse(): OpsPulse {
     setVenue: (id: VenueId) => {
       if (isSim()) { if (!setVenueLocal(id)) return; const t = sim?.t; endSim(); sim = createWorld({ seed: 7, startT: t ?? 125 }); sim.feed = "sim"; store.set(x => ({ ...x, world: sim!.snapshot(), history: [] })); startTimer(); return; }
       raw("ops:venue", { venueId: id });
+    },
+    manual: {
+      add: input => isSim() ? Promise.resolve({ ok: false, error: "offline" }) : ack<{ ok: boolean; error?: string }>("ops:manual:add", input, { ok: false, error: "offline" }),
+      remove: id => { if (!isSim()) raw("ops:manual:remove", { id }); },
+      reset: () => { if (!isSim()) raw("ops:manual:reset", {}); },
+      event: input => isSim() ? Promise.resolve({ ok: false, error: "offline" }) : ack<{ ok: boolean; count?: number; groupId?: string; error?: string }>("ops:manual:event", input, { ok: false, error: "offline" }),
+      setMode: on => { if (!isSim()) raw("ops:manual:mode", { on }); },
+      importData: data => isSim() ? Promise.resolve({ ok: false }) : ack<{ ok: boolean; count?: number }>("ops:manual:import", data, { ok: false }),
     },
     report: async () => { if (isSim()) return sim?.reportSummary() as PostEventReport; const r = await fetch("/api/report"); return await r.json() as PostEventReport; },
   };

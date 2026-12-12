@@ -4,6 +4,7 @@
  * every other point uses the live queues around it. The last two are estimates and say so.
  */
 import type { FacilityState, L10n, Lang } from "@shared/types";
+import type { PlaceReading } from "@shared/engine/manual";
 import { FACILITIES, LINEUP } from "@shared/venue";
 import { TrendingDown, TrendingUp, MoveRight, Users } from "lucide-react";
 
@@ -64,6 +65,32 @@ export function stageCrowd(stageId: string, t: number, lang: Lang): Crowd {
   else { const last = [...sets].reverse().find((s) => s.end <= t); if (last && t - last.end < 15) { people = last.expectedCrowd * (1 - (t - last.end) / 15) * .6; trend = "down"; } if (next) headline = `${T.stageNext[lang]}: ${next.artist}, ${T.inMin[lang].replace("{n}", String(Math.round(next.start - t)))}`; }
   const ratio = Math.max(0, people) / PEAK();
   return { level: ratio < .05 ? 0 : ratio < .25 ? 1 : ratio < .5 ? 2 : ratio < .8 ? 3 : 4, fill: Math.min(1, Math.max(.04, ratio)), headline, detail: people > 50 ? `~${(Math.round(people / 500) * 500).toLocaleString(lang === "en" ? "en-GB" : "ro-RO")} ${T.people[lang]}` : undefined, trend, source: T.stageEst[lang] };
+}
+
+const M = {
+  noData: L("Fără date încă", "No data yet", "Още няма данни", "Még nincs adat"),
+  fromYou: L("Din datele organizatorului", "From the organizer's data", "От данните на организатора", "A szervező adataiból"),
+  forecast: L("Estimare după eveniment", "Estimate after an event", "Оценка след събитие", "Becslés esemény után"),
+  present: L("prezenți", "present", "присъстващи", "jelen"),
+};
+const loc = (lang: Lang) => lang === "en" ? "en-GB" : lang === "bg" ? "bg-BG" : lang === "hu" ? "hu-HU" : "ro-RO";
+const fmt = (n: number, lang: Lang) => n.toLocaleString(loc(lang));
+/** "~50 min (29-71)": the middle is what people read, the range says how rough it is. */
+export const waitText = (w: { lo: number; mid: number; hi: number }) => { const r = (x: number) => Math.max(0, Math.round(x)); return r(w.hi) - r(w.lo) <= 1 ? `~${r(w.mid)} min` : `~${r(w.mid)} min (${r(w.lo)}-${r(w.hi)})`; };
+/** Display rounding: values between entries are interpolated, so "211-413" reads better as "210-410". */
+const tidy = (n: number) => n >= 1000 ? Math.round(n / 100) * 100 : n >= 100 ? Math.round(n / 10) * 10 : Math.round(n);
+export const rangeText = (min: number, max: number, lang: Lang) => tidy(min) === tidy(max) ? fmt(tidy(min), lang) : `${fmt(tidy(min), lang)}-${fmt(tidy(max), lang)}`;
+
+/** Manual data mode: what a tapped place shows, from the organizer's entries only. */
+export function manualCrowd(r: PlaceReading | undefined, lang: Lang, capacity?: number): Crowd {
+  if (!r) return { level: 0, fill: 0.02, headline: M.noData[lang], source: M.fromYou[lang] };
+  const source = r.source === "typed" ? M.fromYou[lang] : M.forecast[lang];
+  if (r.measure === "crowd") {
+    const ratio = capacity ? r.mid / capacity : 0;
+    return { level: ratio < .05 ? 0 : ratio < .3 ? 1 : ratio < .6 ? 2 : ratio < .9 ? 3 : 4, fill: Math.min(1, Math.max(.04, ratio)), headline: `${rangeText(r.min, r.max, lang)} ${M.present[lang]}`, trend: r.trend, source };
+  }
+  const w = r.wait!;
+  return { level: levelOfWait(w.mid), fill: Math.min(1, Math.max(.04, w.mid / 30)), headline: `${waitText(w)} ${T.wait[lang]}`, detail: `${rangeText(r.min, r.max, lang)} ${T.queue[lang]}`, trend: r.trend, source };
 }
 
 export function areaCrowd(x: number, y: number, live: Record<string, Live>, lang: Lang): Crowd {

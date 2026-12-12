@@ -131,7 +131,6 @@ export function Wheel({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
             <div className="flex items-center justify-between border-b border-line px-4 py-3">
               <div>
                 <h2 className="h-section">{t.oddsTitle}</h2>
-                <div className="mt-0.5 text-xs text-muted">{t.oddsSub}</div>
               </div>
               <div className="font-mono text-[11px] text-muted">{t.thresholds(wheel.thresholds[0], wheel.thresholds[1])}</div>
             </div>

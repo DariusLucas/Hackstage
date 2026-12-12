@@ -1,5 +1,5 @@
 ﻿import { useEffect, useState } from "react";
-import type { AbRun, DemoAction, IncidentCluster, PlanBResult, PostEventReport, WorldSnapshot } from "@shared/types";
+import type { AbRun, DemoAction, IncidentCluster, PlanBResult, PostEventReport, RedirectPreview, WorldSnapshot } from "@shared/types";
 import type { VenueId } from "@shared/types";
 import { DEMO_START_T, FACILITIES, LINEUP, VENUE_ID, setVenue } from "@shared/venue";
 
@@ -25,9 +25,9 @@ const ab: AbRun = {
   summary: { naivePeakMin: 27, pulsePeakMin: 11, naiveNewQueueAt: "wc_arena", pulseNewQueue: false },
 };
 const report: PostEventReport = {
-  topProblems: FACILITIES.slice(0, 10).map((f, i) => ({ rank: i + 1, facilityId: f.id, pattern: "după fiecare set de pe Beach, Please! Stage, 20:00–23:30", peakWaitMin: [27, 24, 21, 19, 17, 15, 14, 12, 10, 9][i], criticalMinutes: 44 - i * 3, topTicket: "GA", recommendation: i < 2 ? "+4 cabine la WC Berărie" : "redistribuie personalul în vârf" })),
+  topProblems: FACILITIES.slice(0, 10).map((f, i) => ({ rank: i + 1, facilityId: f.id, pattern: "după setul Swae Lee (Beach, Please! Stage), 20:15–20:40", peakWaitMin: [27, 24, 21, 19, 17, 15, 14, 12, 10, 9][i]!, criticalMinutes: 44 - i * 3, topTicket: "GA" as const, peakAt: 140 + i * 9, fromT: 135, toT: 160, afterArtist: "Swae Lee", stageName: "Beach, Please! Stage" })),
   heat: FACILITIES.map((f, r) => ({ facilityId: f.id, buckets: Array.from({ length: 28 }, (_, c) => c >= 18 ? -1 : Math.max(1, Math.round(3 + 22 * Math.max(0, Math.sin((c / 17) * Math.PI) * (1 - r / 18)) + Math.sin(c * 2 + r) * 4))) })), bucketStartT: 0, bucketMin: 15,
-  narrative: "Valurile de după seturile de pe Beach, Please! Stage au concentrat presiunea la WC Berărie și Intrarea Sud-Est. Redistribuirea proporțională a redus vârful estimat și a evitat mutarea cozii spre WC Arena.\n\nÎntrebările trimise după set au validat semnalul pasiv în sub două minute. Recomandarea pentru ediția următoare: patru cabine suplimentare la WC Berărie și o echipă mobilă înainte de headliner.",
+  narrative: "Punctul cu cea mai mare presiune a fost WC Berărie, cu un vârf de 27 minute (după setul Swae Lee (Beach, Please! Stage), 20:15–20:40). Au fost închise 203 bucle, iar timpul median de rezolvare a fost 6 minute.",
   totals: { reports: 842, validatedReports: 766, questionsSent: 218, loopsClosed: 203, medianResolveMin: 6 },
 };
 export const createMockWorld = (): WorldSnapshot => ({
@@ -65,7 +65,7 @@ export function useMockOpsPulse() {
     if (a.type === "jump") return { ...w, clock: { ...w.clock, t: a.t } };
     if (a.type === "reset") return createMockWorld();
     if (a.type === "end_set_now") {
-      const cluster: IncidentCluster = { id: "cl-wc-rink", facilityId: "wc_berarie", kind: "queue", severity: 3, reportCount: 23, humanReportCount: 14, openedAt: w.clock.t, status: "open", afterArtist: "Swae Lee", aiSummary: "Val post-set: 23 raportări (14 umane) confirmă coadă mare; senzorii estimează 19 min.", fix: { where: "WC Berărie", what: "Deschide 2 cabine extra", who: "Echipa Sanitar B (2 pers.)", staffDelta: 2, redirect: { kind: "toilet", shares: [{ facilityId: "wc_arena", share: .62, projectedWaitMin: 8 }, { facilityId: "wc_food", share: .38, projectedWaitMin: 6 }], notifyCount: 380, spreadBeforeMin: 14, spreadAfterMin: 2 }, simulatedDeltaMin: -9, requiresHumanApproval: true } };
+      const cluster: IncidentCluster = { id: "cl-wc-rink", facilityId: "wc_berarie", kind: "queue", severity: 3, reportCount: 23, humanReportCount: 14, openedAt: w.clock.t, status: "open", afterArtist: "Swae Lee" };
       return { ...w, nextWave: { ...w.nextWave!, inMin: 0 }, clusters: [cluster], recentFeed: [{ id: `end-${Date.now()}`, at: w.clock.t, type: "system", text: "Setul Swae Lee s-a terminat · val pornit" }, ...w.recentFeed] };
     }
     if (a.type === "fire_question") return { ...w, stats: { ...w.stats, questionsSentTonight: w.stats.questionsSentTonight + w.stats.humanDevices }, recentFeed: [{ id: `question-${Date.now()}`, at: w.clock.t, type: "question", text: "Întrebare trimisă celor 12 jurați · WC Berărie" }, ...w.recentFeed] };
@@ -74,9 +74,11 @@ export function useMockOpsPulse() {
   const updateWheel = (p: Partial<{ dailyBudgetLei: number; spinsPerDayCap: number; enabled: boolean; prizes: { id: string; weight: number; stock: number; unitCostLei: number; dailyCap: number }[] }>) => setWorld(w => ({ ...w, wheel: { ...w.wheel, ...p, prizes: p.prizes ? w.wheel.prizes.map(prize => ({ ...prize, ...p.prizes!.find(x => x.id === prize.id) })) : w.wheel.prizes } }));
   return {
     ready: true, feed: world.feed, connected: world.feed === "live", world, history, publicUrl: window.location.origin, aiEnabled: true,
+    aiModel: undefined as string | undefined,
     assign: (id: string, team: string) => setWorld(w => ({ ...w, clusters: w.clusters.map(c => c.id === id ? { ...c, status: "assigned", assignedTo: team } : c) })),
     resolve: (id: string) => setWorld(w => ({ ...w, clusters: w.clusters.map(c => c.id === id ? { ...c, status: "resolved", resolvedAt: w.clock.t } : c), stats: { ...w.stats, loopsClosed: w.stats.loopsClosed + 9 }, recentFeed: [{ id: `resolved-${Date.now()}`, at: w.clock.t, type: "resolved", text: "WC Berărie rezolvat în 6 minute · 9 bucle închise" }, ...w.recentFeed] })),
-    approveFix: (id: string) => setWorld(w => ({ ...w, facilities: w.facilities.map(f => f.id === w.clusters.find(c => c.id === id)?.facilityId ? { ...f, staffBoost: f.staffBoost + 2, waitMin: Math.max(1, f.waitMin - 9) } : f) })),
+    previewRedirect: async (facilityId: string): Promise<RedirectPreview | null> => ({ facilityId, kind: "toilet", waitMin: 19, phones: 12, nearby: [{ facilityId: "wc_food", waitMin: 6 }, { facilityId: "wc_arena", waitMin: 4 }], plan: { kind: "toilet", shares: [{ facilityId: "wc_arena", share: .62, projectedWaitMin: 8 }, { facilityId: "wc_food", share: .38, projectedWaitMin: 7 }], notifyCount: 380, spreadBeforeMin: 15, spreadAfterMin: 2 } }),
+    sendRedirect: async (facilityId: string) => { setWorld(w => ({ ...w, clusters: w.clusters.map(c => c.facilityId === facilityId ? { ...c, redirectedAt: w.clock.t } : c) })); return { ok: true, phones: 12 }; },
     runPlanB: (scenario: PlanBResult["scenario"]) => setWorld(w => ({ ...w, planB: { ...w.planB!, scenario, status: "draft" } })),
     togglePlanBComp: (id: string, enabled: boolean) => setWorld(w => { const compensations = w.planB!.compensations.map(c => c.id === id ? { ...c, enabled } : c); return { ...w, planB: { ...w.planB!, compensations, totalCostLei: compensations.filter(c => c.enabled).reduce((sum, c) => sum + c.totalLei, 0) } }; }),
     approvePlanBMessage: (index: number) => setWorld(w => ({ ...w, planB: { ...w.planB!, messages: w.planB!.messages.map((m, i) => i === index ? { ...m, approved: true } : m) } })),

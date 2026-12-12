@@ -24,16 +24,32 @@ import { useDemoHotkeys } from "../kit/demoHotkeys";
 import { HeartbeatProvider, useHeartbeat } from "../kit/heartbeat";
 import { SeriesProvider, useSeries } from "../kit/series";
 import { EcgLine } from "../kit/EcgLine";
+import { locale, useOpsLang, useT, type OpsDict } from "../i18n";
+import { bootAssistant, changeLang } from "../assist/store";
+import { AssistantButton, AssistantOverlays, ModeBadge, useAssistantHotkey } from "../assist/ui";
 
-const nav = [
-  ["/ops", "Live", Radio, "Live"],
-  ["/ops/incidente", "Incidente", AlertTriangle, "Incidente"],
-  ["/ops/planb", "Plan B", CloudRain, "Plan B"],
-  ["/ops/ab", "A/B", Activity, "Simulare A/B"],
-  ["/ops/roata", "Roată", Disc3, "Roata Pulse"],
-  ["/ops/raport", "Raport", BadgeCheck, "Raport"],
-  ["/ops/demo", "Demo", Play, "Regie demo"],
+const navFor = (t: OpsDict["nav"]) => [
+  ["/ops", t.live, Radio, t.live],
+  ["/ops/incidente", t.incidents, AlertTriangle, t.incidents],
+  ["/ops/planb", t.planb, CloudRain, t.planb],
+  ["/ops/ab", t.ab, Activity, t.abTitle],
+  ["/ops/roata", t.wheel, Disc3, t.wheelTitle],
+  ["/ops/raport", t.report, BadgeCheck, t.report],
+  ["/ops/demo", t.demo, Play, t.demoTitle],
 ] as const;
+
+/** RO / EN switch for the ops dashboard (phones keep their own four languages). */
+function LangSwitch({ compact = false }: { compact?: boolean }) {
+  const lang = useOpsLang();
+  const t = useT().shell;
+  return (
+    <div role="radiogroup" aria-label={t.language} className="flex rounded-lg border border-line-strong bg-surface/60 p-0.5">
+      {(["ro", "en"] as const).map((l) => (
+        <button key={l} role="radio" aria-checked={lang === l} onClick={() => changeLang(l)} className={cx("rounded-md font-mono font-semibold uppercase transition-colors", compact ? "px-1.5 py-1 text-[10.5px]" : "px-2 py-1 text-[11px]", lang === l ? "bg-surface-3 text-ink" : "text-muted hover:text-ink")}>{l}</button>
+      ))}
+    </div>
+  );
+}
 
 const spring = { type: "spring", stiffness: 420, damping: 36 } as const;
 
@@ -51,7 +67,7 @@ function StatChip({ label, value, decimals = 0, suffix = "", seriesKey }: { labe
 /** Beach, Please! / NIBIRU switch with a sliding pill. */
 function VenueSwitch({ venue, onPick, compact = false }: { venue: VenueId; onPick: (id: VenueId) => void; compact?: boolean }) {
   return (
-    <div role="radiogroup" aria-label="Layout" className="relative flex rounded-lg border border-line-strong bg-surface/60 p-0.5">
+    <div role="radiogroup" aria-label={useT().shell.layout} className="relative flex rounded-lg border border-line-strong bg-surface/60 p-0.5">
       {VENUE_IDS.map((id) => {
         const on = venue === id;
         return (
@@ -67,6 +83,9 @@ function VenueSwitch({ venue, onPick, compact = false }: { venue: VenueId; onPic
 
 function OpsShellContent({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
   const venue = useVenue();
+  const T = useT();
+  const lang = useOpsLang();
+  const nav = navFor(T.nav);
   const w = pulse.world ?? createMockWorld();
   const [floating, setFloating] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
@@ -80,6 +99,9 @@ function OpsShellContent({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
   const isActive = (to: string) => (to === "/ops" ? path === "/ops" : path.startsWith(to));
 
   useEffect(() => { const id = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(id); }, []);
+  useEffect(() => { bootAssistant(); }, []);
+  const onLive = path === "/ops";
+  useAssistantHotkey(onLive);
   useDemoHotkeys({ demo: pulse.demo, clockT: w.clock.t, format: formatClock, artist: w.nextWave?.artist ?? (LINEUP.find((s) => s.id === "m2")?.artist ?? ""), simFeed: w.feed === "sim", togglePanel: () => setFloating((v) => !v) });
 
   // keep activeDevices series sampled even while header stays compact
@@ -112,7 +134,7 @@ function OpsShellContent({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
       type="button"
       onClick={() => setQrOpen((v) => !v)}
       aria-expanded={qrOpen}
-      aria-label="Cod QR pentru telefoane"
+      aria-label={T.shell.qrLabel}
       className={cx("inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 font-mono text-[11px] transition-colors", qrOpen ? "border-neon/60 bg-neon/10 text-neon" : "border-line-strong bg-surface/60 text-ink-2 hover:text-ink")}
     >
       <QrCode size={14} />
@@ -139,7 +161,7 @@ function OpsShellContent({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
             );
           })}
         </nav>
-        <button onClick={() => setFloating((v) => !v)} title="Regie demo (D)" aria-label="Deschide regie demo" className={cx("mt-auto rounded-lg border p-2 transition-colors", floating ? "border-neon/60 bg-neon/10 text-neon" : "border-line text-muted hover:text-ink")}>
+        <button onClick={() => setFloating((v) => !v)} title={T.shell.demoKey} aria-label={T.shell.openDemo} className={cx("mt-auto rounded-lg border p-2 transition-colors", floating ? "border-neon/60 bg-neon/10 text-neon" : "border-line text-muted hover:text-ink")}>
           <Menu size={17} />
         </button>
       </aside>
@@ -149,23 +171,24 @@ function OpsShellContent({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
         <Link to="/ops" className="lg:hidden" aria-label="Pulse Live">{mark}</Link>
         <div className="hidden items-center gap-3 lg:flex">
           <VenueSwitch venue={venue} onPick={(id) => pulse.setVenue(id)} />
-          <span className="text-[12.5px] text-muted">{VENUES[venue].tagline.ro}</span>
+          <span className="hidden text-[12.5px] text-muted 2xl:inline">{VENUES[venue].tagline[lang]}</span>
+          <LangSwitch />
         </div>
         <div className="lg:hidden" title={VENUES[venue].name}><VenueSwitch compact venue={venue} onPick={(id) => pulse.setVenue(id)} /></div>
+        <div className="lg:hidden"><LangSwitch compact /></div>
 
         <div className="ml-auto flex items-center gap-2.5 lg:gap-4">
           {clock}
           <span className="hidden sm:inline-flex">{feedChip}</span>
           <i aria-label={w.feed === "sim" ? "Sim" : "Live"} className={cx("h-2 w-2 rounded-full sm:hidden", w.feed === "sim" ? "bg-warn" : "bg-neon animate-live")} />
           <div className="hidden items-center gap-3 xl:flex">
-            <StatChip label="Rapoarte/min" value={w.stats.reportsPerMin} seriesKey="reportsPerMin" />
-            <StatChip label="Validat" value={w.stats.validatedPct} decimals={1} suffix="%" seriesKey="validatedPct" />
+            <StatChip label={T.shell.reportsPerMin} value={w.stats.reportsPerMin} seriesKey="reportsPerMin" />
+            <StatChip label={T.shell.validated} value={w.stats.validatedPct} decimals={1} suffix="%" seriesKey="validatedPct" />
           </div>
           {qrButton}
-          <span className="hidden border-l border-line pl-3 label-mono lg:inline" title={pulse.aiEnabled ? "Rezumatele sunt scrise de AI" : "Fără cheie AI: rezumatele folosesc șabloane"}>
-            {pulse.aiEnabled ? "AI activ" : "Șabloane"}
-          </span>
-          <button onClick={() => setFloating((v) => !v)} aria-label="Deschide regie demo" className={cx("rounded-lg border p-1.5 lg:hidden", floating ? "border-neon/60 bg-neon/10 text-neon" : "border-line text-muted")}>
+          <span className="hidden lg:inline-flex"><ModeBadge pulse={pulse} /></span>
+          <AssistantButton onLive={onLive} />
+          <button onClick={() => setFloating((v) => !v)} aria-label={T.shell.openDemo} className={cx("rounded-lg border p-1.5 lg:hidden", floating ? "border-neon/60 bg-neon/10 text-neon" : "border-line text-muted")}>
             <Menu size={16} />
           </button>
         </div>
@@ -182,17 +205,17 @@ function OpsShellContent({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
             className="fixed right-3 top-16 z-50 w-[236px] rounded-2xl border border-line-strong bg-surface p-3.5 shadow-2xl lg:right-5"
           >
             <div className="mb-2 flex items-center justify-between">
-              <span className="label-mono">Telefoane · /p</span>
-              <button type="button" onClick={() => setQrOpen(false)} aria-label="Închide QR" className="text-muted hover:text-ink">
+              <span className="label-mono">{T.shell.phones}</span>
+              <button type="button" onClick={() => setQrOpen(false)} aria-label={T.shell.qrClose} className="text-muted hover:text-ink">
                 <X size={14} />
               </button>
             </div>
             <div className="rounded-lg bg-white p-2.5">
               <QRCodeSVG value={`${pulse.publicUrl}/p`} size={184} className="h-auto w-full" />
             </div>
-            <div className="mt-2.5 text-[13px] font-semibold leading-tight text-ink">Scanează și intră în demo</div>
+            <div className="mt-2.5 text-[13px] font-semibold leading-tight text-ink">{T.shell.scan}</div>
             <div className="mt-0.5 text-[11.5px] text-muted">
-              {w.stats.humanDevices} {w.stats.humanDevices === 1 ? "telefon conectat" : "telefoane conectate"}
+              {T.shell.phonesConnected(w.stats.humanDevices)}
             </div>
           </motion.div>
         )}
@@ -202,7 +225,7 @@ function OpsShellContent({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
         <div className="px-3 py-3 lg:px-5">
           {!pulse.ready || !w ? (
             <div className="flex min-h-[50vh] flex-col items-center justify-center">
-              <Eyebrow>Sincronizare date operaționale</Eyebrow>
+              <Eyebrow>{T.shell.syncing}</Eyebrow>
               <EcgLine />
             </div>
           ) : (
@@ -222,13 +245,13 @@ function OpsShellContent({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
             </AnimatePresence>
           )}
           <footer className={path === "/ops" ? "hidden" : "mt-8 border-t border-line py-3 text-center text-[11px] text-muted"}>
-            Pulse Ops, {new Date(now).toLocaleDateString("ro-RO")}. Simte, decide, acționează, închide bucla.
+            {T.shell.footer(new Date(now).toLocaleDateString(locale(lang)))}
           </footer>
         </div>
       </main>
 
       {/* phone & tablet tab bar */}
-      <nav aria-label="Secțiuni" className="glass fixed inset-x-0 bottom-0 z-30 border-t border-line pb-[env(safe-area-inset-bottom)] lg:hidden">
+      <nav aria-label={T.nav.sections} className="glass fixed inset-x-0 bottom-0 z-30 border-t border-line pb-[env(safe-area-inset-bottom)] lg:hidden">
         <div className="grid grid-cols-7">
           {nav.map(([to, label, Icon, title]) => {
             const active = isActive(to);
@@ -242,6 +265,8 @@ function OpsShellContent({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
           })}
         </div>
       </nav>
+
+      <AssistantOverlays pulse={pulse} onLive={onLive} />
 
       <AnimatePresence>
         {floating && location.pathname.startsWith("/ops") && location.pathname !== "/ops/demo" && (

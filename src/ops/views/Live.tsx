@@ -1,6 +1,6 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { ArrowLeft, Calendar, CheckCircle2, ChevronDown, X } from "lucide-react";
+import { ArrowLeft, Calendar, CheckCircle2, ChevronDown, ChevronsLeft, Sparkles, X } from "lucide-react";
 import { formatClock } from "@shared/time";
 import { FACILITIES, LINEUP, STAGES } from "@shared/venue";
 import type { IncidentCluster } from "@shared/types";
@@ -11,6 +11,9 @@ import { MapView } from "../map/MapView";
 import { IncidentCard } from "./IncidentCard";
 import { useSeries, useSeriesPoints } from "../kit/series";
 import { CountUp } from "../kit/CountUp";
+import { useOpsLang, useT } from "../i18n";
+import { setDocked, setOpen, useAssistant } from "../assist/store";
+import { AssistantPanel, BriefingView, ModeBadge } from "../assist/ui";
 
 /** A queue needs the organizer once people wait 5+ minutes (the phone app's "Medie") or the engine rates it serious. */
 const ATTENTION_WAIT = 5;
@@ -23,12 +26,20 @@ const ATTENTION_WAIT = 5;
 export function Live({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
   const reduce = useReducedMotion();
   const w = pulse.world!;
+  const t = useT().live;
+  const ta = useT().assist;
+  const ti = useT().incident;
+  const lang = useOpsLang();
+  const assistant = useAssistant();
 
   const [detailFacilityId, setDetailFacilityId] = useState("");
   const [expandedClusterId, setExpandedClusterId] = useState("");
   const [heat, setHeat] = useState(true);
   const [showSchedule, setShowSchedule] = useState(false);
   const [showQuiet, setShowQuiet] = useState(false);
+
+  // a place chip in the assistant opens that place here
+  useEffect(() => { const id = assistant.focus?.id; if (id && FACILITIES.some((f) => f.id === id)) setDetailFacilityId(id); }, [assistant.focus?.nonce]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handlePick = useCallback((id: string) => setDetailFacilityId((prev) => (prev === id ? "" : id)), []);
 
@@ -71,29 +82,31 @@ export function Live({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
   const ribbonTicks = Array.from({ length: 7 }, (_, i) => ribbonStart + i * 30);
 
   const wave = w.nextWave;
-  const waveText = !wave ? "Niciun set în desfășurare" : wave.inMin <= 0 ? `${wave.artist} a terminat. Lumea pleacă de la scenă acum.` : `${wave.artist} termină în ${Math.ceil(wave.inMin)} min`;
+  const waveText = !wave ? t.noSet : wave.inMin <= 0 ? t.setEnded(wave.artist) : t.setEnds(wave.artist, Math.ceil(wave.inMin));
+  const feedLine = (txt: string) => { const m = txt.match(/^Raport (\w) la (.+)$/); return m ? t.report(m[1]!, m[2]!) : txt; };
 
   return (
-    <div className="flex flex-col gap-3 lg:h-[calc(100dvh-80px)] lg:overflow-hidden">
+    <div className="lg:flex lg:h-[calc(100dvh-80px)] lg:gap-3">
+    <div className="flex min-w-0 flex-1 flex-col gap-3 lg:h-full lg:overflow-hidden">
       {/* Summary: four plain answers an organizer needs at a glance */}
       <div className="grid shrink-0 grid-cols-3 gap-2 lg:grid-cols-[minmax(0,1.6fr)_repeat(3,minmax(0,1fr))_auto]">
-        <Readout label="Scena mare" className="col-span-3 lg:col-span-1">
+        <Readout label={t.mainStage} className="col-span-3 lg:col-span-1">
           <span className="flex min-w-0 items-center gap-2 text-[15px] font-semibold leading-snug">
             <i className={cx("h-2 w-2 shrink-0 rounded-full", wave && wave.inMin <= 0 ? "bg-neon animate-live" : "bg-info")} />
             <span className="min-w-0 lg:truncate">{waveText}</span>
           </span>
         </Readout>
-        <Readout label="Necesită atenție">
+        <Readout label={t.attention}>
           <span className={cx("font-display text-[30px] leading-none", attentionCount ? "text-warn" : "text-neon")}>{attentionCount}</span>
-          <span className="ml-1.5 text-[12px] text-muted">{attentionCount === 1 ? "coadă" : "cozi"}</span>
+          <span className="ml-1.5 text-[12px] text-muted">{t.queue(attentionCount)}</span>
         </Readout>
-        <Readout label="Cea mai lungă coadă">
+        <Readout label={t.longest}>
           <span className="font-display text-[30px] leading-none" style={{ color: maxWait >= 15 ? "var(--color-crit)" : maxWait >= 8 ? "var(--color-warn)" : undefined }}>{Math.round(maxWait)}</span>
           <span className="ml-1 text-[12px] text-muted">min{longest && maxWait >= 1 ? `, ${facilityName(longest.id)}` : ""}</span>
         </Readout>
-        <Readout label="Rezolvate în seara asta">
+        <Readout label={t.resolvedTonight}>
           <span className="font-display text-[30px] leading-none text-neon"><CountUp value={w.stats.loopsClosed} /></span>
-          <span className="ml-1.5 text-[12px] text-muted">{w.stats.medianResolveMin ? `în ~${Math.round(w.stats.medianResolveMin)} min` : ""}</span>
+          <span className="ml-1.5 text-[12px] text-muted">{w.stats.medianResolveMin ? t.inAbout(Math.round(w.stats.medianResolveMin)) : ""}</span>
         </Readout>
         <button
           type="button"
@@ -102,7 +115,7 @@ export function Live({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
           className={cx("panel col-span-3 inline-flex items-center justify-center gap-2 rounded-xl border px-4 py-2 text-[13px] font-semibold transition-colors lg:col-span-1", showSchedule ? "border-neon/50 text-neon" : "border-line text-ink-2 hover:text-ink")}
         >
           <Calendar size={15} />
-          Program
+          {t.schedule}
           <ChevronDown size={14} className={cx("transition-transform", showSchedule && "rotate-180")} />
         </button>
       </div>
@@ -166,11 +179,11 @@ export function Live({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
                                   </div>
                                   {wave && (
                                     <span className="absolute z-[2] whitespace-nowrap rounded bg-neon px-1 py-[2px] text-[7px] font-extrabold leading-none text-on-neon" style={{ left: left + width + "%", top: "-9px", transform: "translateX(-100%)" }}>
-                                      {w.nextWave?.inMin !== undefined && w.nextWave.inMin <= 0 ? "VAL ÎN DESFĂȘURARE" : `VAL ÎN ${nextWaveInMin} MIN`}
+                                      {w.nextWave?.inMin !== undefined && w.nextWave.inMin <= 0 ? t.waveRunning : t.waveIn(nextWaveInMin)}
                                     </span>
                                   )}
                                   {moved && moved.newEnd > moved.oldEnd && (
-                                    <span title="Plan B shift" className="absolute inset-y-0 z-[1]" style={{ left: ribbonX(moved.oldEnd) + "%", width: Math.max(.5, ribbonX(moved.newEnd) - ribbonX(moved.oldEnd)) + "%", backgroundImage: "repeating-linear-gradient(135deg,var(--color-warn) 0,var(--color-warn) 3px,transparent 3px,transparent 7px)" }} />
+                                    <span title={t.planBShift} className="absolute inset-y-0 z-[1]" style={{ left: ribbonX(moved.oldEnd) + "%", width: Math.max(.5, ribbonX(moved.newEnd) - ribbonX(moved.oldEnd)) + "%", backgroundImage: "repeating-linear-gradient(135deg,var(--color-warn) 0,var(--color-warn) 3px,transparent 3px,transparent 7px)" }} />
                                   )}
                                 </div>
                               );
@@ -190,7 +203,7 @@ export function Live({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
       <div className="grid min-h-0 flex-1 grid-cols-12 gap-3">
         <Card className="map-frame relative col-span-12 h-[64vh] min-h-[380px] overflow-hidden p-0 lg:col-span-8 lg:h-auto lg:min-h-0">
           <div className="absolute inset-0 z-0">
-            <MapView facilities={w.facilities} onPick={handlePick} selected={mapSelectedId} heat={heat} labels={true} clusters={w.clusters} festivalMinute={w.clock.t} />
+            <MapView facilities={w.facilities} onPick={handlePick} selected={mapSelectedId} heat={heat} labels={true} clusters={w.clusters} festivalMinute={w.clock.t} redirects={w.redirects} highlight={assistant.highlight} />
           </div>
           <div className="absolute right-3 top-3 z-20 flex items-center gap-1.5">
             <button
@@ -199,14 +212,14 @@ export function Live({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
               className={cx("flex items-center gap-1.5 rounded-lg border border-line-strong bg-bg/85 px-2.5 py-1 text-[12px] backdrop-blur-md transition-colors", heat ? "text-ink" : "text-muted hover:text-ink")}
             >
               <span className={cx("h-1.5 w-1.5 rounded-full", heat ? "bg-neon" : "bg-line-strong")} />
-              Cozi pe hartă
+              {t.queuesOnMap}
             </button>
           </div>
           <div className="pointer-events-none absolute left-3 top-3 z-10 flex h-7 items-center gap-2.5 rounded-lg border border-line bg-bg/80 px-2.5 backdrop-blur-sm">
             <div className="flex h-1.5 w-24 overflow-hidden rounded-[1px]">
               {[0, 4, 8, 14, 20].map((n) => <i key={n} className="flex-1" style={{ background: tone(n) }} />)}
             </div>
-            <span className="text-[11px] text-muted">așteptare 0 până la 20+ min</span>
+            <span className="text-[11px] text-muted">{t.legend}</span>
           </div>
         </Card>
 
@@ -218,28 +231,28 @@ export function Live({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
                 <div className="flex items-center justify-between gap-2">
                   <button type="button" onClick={() => setDetailFacilityId("")} className="inline-flex items-center gap-1 font-mono text-[11px] text-muted hover:text-ink">
                     <ArrowLeft size={13} />
-                    Înapoi la listă
+                    {t.back}
                   </button>
-                  <button type="button" onClick={() => setDetailFacilityId("")} aria-label="Închide detaliu" className="text-muted hover:text-ink">
+                  <button type="button" onClick={() => setDetailFacilityId("")} aria-label={t.closeDetail} className="text-muted hover:text-ink">
                     <X size={16} />
                   </button>
                 </div>
                 <div className="mt-2.5 flex items-baseline justify-between gap-2">
-                  <h2 className="text-[18px] font-semibold leading-tight text-ink">{meta.name.ro}</h2>
+                  <h2 className="text-[18px] font-semibold leading-tight text-ink">{meta.name[lang]}</h2>
                   <div className="shrink-0 font-mono text-[24px] font-semibold leading-none tabular-nums">
                     <AnimatedValue>{Math.round(chosen.waitMin)}</AnimatedValue>
                     <span className="ml-1 text-[11px] font-normal text-muted">min</span>
                   </div>
                 </div>
                 <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2 font-mono text-[11px] text-muted">
-                  <span>Încredere <CountUp value={chosen.confidence * 100} format="pct1" /></span>
-                  <span>{meta.hasPassiveSensor ? "senzor pasiv" : `${chosenCluster?.humanReportCount ?? 0} umane + ${Math.max(0, (chosenCluster?.reportCount ?? 0) - (chosenCluster?.humanReportCount ?? 0))} bot`}</span>
+                  <span>{t.confidence} <CountUp value={chosen.confidence * 100} format="pct1" /></span>
+                  <span>{meta.hasPassiveSensor ? t.sensor : t.humansBots(chosenCluster?.humanReportCount ?? 0, Math.max(0, (chosenCluster?.reportCount ?? 0) - (chosenCluster?.humanReportCount ?? 0)))}</span>
                 </div>
                 <div className="mt-2 rounded-md bg-surface-2 px-3 py-2 text-xs text-ink-2">
-                  Servere <b className="text-ink">{meta.servers + chosen.staffBoost}</b> · suplimentar <b className="text-neon">+{chosen.staffBoost}</b>
+                  {t.servers} <b className="text-ink">{meta.servers + chosen.staffBoost}</b>{chosen.staffBoost > 0 && <> · {t.extra} <b className="text-neon">+{chosen.staffBoost}</b></>}
                 </div>
                 <div className="mt-2 text-[11.5px] text-muted">
-                  {latestFacilityReport ? `${latestFacilityReport.text} · acum ${Math.max(0, Math.floor(w.clock.t - latestFacilityReport.at))} min` : "Nicio raportare recentă"}
+                  {latestFacilityReport ? t.lastReport(feedLine(latestFacilityReport.text), Math.max(0, Math.floor(w.clock.t - latestFacilityReport.at))) : t.noReport}
                 </div>
               </Card>
               {chosenCluster && chosenCluster.status !== "resolved" && (
@@ -248,9 +261,21 @@ export function Live({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
             </div>
           ) : (
             <>
+              {/* phones and tablets: the assistant's briefing is the first card */}
+              <Card className="p-3.5 lg:hidden">
+                <div className="mb-2 flex items-center gap-2">
+                  <Sparkles size={14} className="text-neon" />
+                  <span className="text-[13px] font-semibold">{ta.name}</span>
+                  <ModeBadge pulse={pulse} />
+                </div>
+                <BriefingView briefing={assistant.briefings[lang]} world={w} compact max={2} />
+                <button type="button" onClick={() => setOpen(true)} className="mt-2.5 inline-flex items-center gap-1.5 rounded-lg border border-line-strong px-3 py-1.5 text-[12.5px] font-semibold text-ink-2 hover:text-ink">
+                  <Sparkles size={13} />{ta.ask}
+                </button>
+              </Card>
               <div className="flex shrink-0 items-baseline justify-between px-0.5">
-                <h2 className="h-section">Necesită atenție</h2>
-                <span className="text-[12px] text-muted">cea mai veche sus</span>
+                <h2 className="h-section">{t.attention}</h2>
+                <span className="text-[12px] text-muted">{t.oldestFirst}</span>
               </div>
               {attention.length > 0 && (
                 <AnimatePresence initial={false}>
@@ -272,7 +297,7 @@ export function Live({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
                 <button key={f.id} type="button" onClick={() => setDetailFacilityId(f.id)} className="panel flex w-full items-center justify-between gap-3 rounded-xl border border-line px-3 py-2.5 text-left transition hover:border-line-strong">
                   <span className="min-w-0">
                     <span className="block truncate text-[13px] font-semibold">{facilityName(f.id)}</span>
-                    <span className="block text-[11.5px] text-muted">Coadă estimată, fără sesizări încă</span>
+                    <span className="block text-[11.5px] text-muted">{t.estimatedNoReports}</span>
                   </span>
                   <span className="shrink-0 font-mono text-[13px] font-semibold" style={{ color: f.waitMin >= 15 ? "var(--color-crit)" : "var(--color-warn)" }}>{Math.round(f.waitMin)} min</span>
                 </button>
@@ -280,8 +305,8 @@ export function Live({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
               {!attentionCount && (
                 <Card className="flex flex-col items-center justify-center py-8 text-center">
                   <CheckCircle2 size={24} className="text-neon" />
-                  <p className="mt-3 text-[15px] font-semibold">Nicio coadă nu are nevoie de tine acum</p>
-                  <p className="mt-1 text-[13px] text-muted">Toate punctele sunt sub {ATTENTION_WAIT} minute de așteptare.</p>
+                  <p className="mt-3 text-[15px] font-semibold">{t.allClear}</p>
+                  <p className="mt-1 text-[13px] text-muted">{t.allUnder(ATTENTION_WAIT)}</p>
                 </Card>
               )}
 
@@ -289,8 +314,8 @@ export function Live({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
                 <div className="panel mt-1 rounded-xl border border-line">
                   <button type="button" onClick={() => setShowQuiet((v) => !v)} aria-expanded={showQuiet} className="flex w-full items-center justify-between gap-2 px-3.5 py-3 text-left">
                     <span>
-                      <span className="block text-[13.5px] font-semibold">Sub control ({quiet.length})</span>
-                      <span className="block text-[12px] text-muted">Semnalate mai devreme, acum sub {ATTENTION_WAIT} min. Închide-le când confirmi.</span>
+                      <span className="block text-[13.5px] font-semibold">{t.underControl(quiet.length)}</span>
+                      <span className="block text-[12px] text-muted">{t.underControlHint(ATTENTION_WAIT)}</span>
                     </span>
                     <ChevronDown size={16} className={cx("shrink-0 text-muted transition-transform", showQuiet && "rotate-180")} />
                   </button>
@@ -300,10 +325,10 @@ export function Live({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
                         <li key={c.id} className="flex items-center justify-between gap-2 border-b border-line px-3.5 py-2 last:border-b-0">
                           <button type="button" onClick={() => setDetailFacilityId(c.facilityId)} className="min-w-0 text-left">
                             <span className="block truncate text-[13px] font-medium">{facilityName(c.facilityId)}</span>
-                            <span className="block text-[11.5px] text-muted">acum ~{Math.round(waitOf(c.facilityId))} min, semnalat la {formatClock(c.openedAt)}</span>
+                            <span className="block text-[11.5px] text-muted">{t.nowAbout(Math.round(waitOf(c.facilityId)), formatClock(c.openedAt))}</span>
                           </button>
                           <button type="button" onClick={() => pulse.resolve(c.id)} className="shrink-0 rounded-lg border border-line-strong px-2.5 py-1 text-[12px] text-ink-2 transition-colors hover:border-neon/60 hover:text-neon">
-                            Rezolvat
+                            {ti.resolve}
                           </button>
                         </li>
                       ))}
@@ -315,6 +340,19 @@ export function Live({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
           )}
         </div>
       </div>
+    </div>
+    {/* desktop: the assistant docked on the right, collapsible */}
+    {assistant.docked ? (
+      <aside className="panel hidden w-[360px] shrink-0 overflow-hidden rounded-xl border border-line lg:flex lg:flex-col">
+        <AssistantPanel pulse={pulse} variant="dock" />
+      </aside>
+    ) : (
+      <button type="button" onClick={() => setDocked(true)} title={ta.open} className="panel hidden w-9 shrink-0 flex-col items-center gap-2 rounded-xl border border-line py-3 text-muted transition-colors hover:text-neon lg:flex">
+        <ChevronsLeft size={15} />
+        <Sparkles size={15} />
+        <span className="text-[11px] font-semibold [writing-mode:vertical-rl]">{ta.expand}</span>
+      </button>
+    )}
     </div>
   );
 }

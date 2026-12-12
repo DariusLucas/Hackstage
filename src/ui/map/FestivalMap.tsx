@@ -5,7 +5,7 @@
  */
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { Beer, Coffee, CreditCard, Crown, DoorOpen, Dumbbell, FerrisWheel, Handshake, Info, Lock, Minus, Music, Plus, Recycle, Rotate3d, Search, Shield, Shirt, ShoppingBasket, Toilet, TrainFront, Cross, Utensils, X, Maximize2 } from "lucide-react";
-import type { FacilityState, IncidentCluster, Lang, L10n, Poi, PoiCategory, VenueId } from "@shared/types";
+import type { ActiveRedirect, FacilityState, IncidentCluster, Lang, L10n, Poi, PoiCategory, VenueId } from "@shared/types";
 import { FACILITIES, LINEUP, MAP_H, MAP_W, POIS, SITE_VIEW, STAGES, VENUES } from "@shared/venue";
 import { CrowdMeter, areaCrowd, facilityCrowd, stageCrowd } from "./crowd";
 import { useVenue } from "@/lib/useVenue";
@@ -94,9 +94,13 @@ export interface FestivalMapProps {
   /** Keep the map UI clear of the host page's own overlays (px). */
   insets?: { top?: number; right?: number; bottom?: number; left?: number };
   showBadge?: boolean;
+  /** Ops: phone redirects the organizer sent (dashed arcs from the busy place to where people were sent). */
+  redirects?: ActiveRedirect[];
+  /** Ops: places the assistant named; each gets a ring so several can be shown at once. */
+  highlight?: string[];
 }
 
-export function FestivalMap({ facilities, selected, onPick, lang = "ro", variant = "ops", clusters = [], festivalMinute, socialProof, onInfoClose, heat = true, compact = false, className, insets = {}, showBadge = true }: FestivalMapProps) {
+export function FestivalMap({ facilities, selected, onPick, lang = "ro", variant = "ops", clusters = [], festivalMinute, socialProof, onInfoClose, heat = true, compact = false, className, insets = {}, showBadge = true, redirects = [], highlight = [] }: FestivalMapProps) {
   const venue = useVenue();
   const palette = PALETTES[venue];
   const host = useRef<HTMLDivElement>(null);
@@ -138,7 +142,7 @@ export function FestivalMap({ facilities, selected, onPick, lang = "ro", variant
 
   const q = query.trim().toLowerCase();
   const matches = useMemo(() => q ? items.filter((i) => i.name.toLowerCase().includes(q) || i.label?.[lang].toLowerCase().includes(q) || i.detail?.toLowerCase().includes(q)) : [], [q, items, lang]);
-  const visible = (i: Item) => (q ? matches.includes(i) : FILTERS.some((f) => filters.has(f.id) && f.match(i))) || i.id === selected || i.id === info?.id;
+  const visible = (i: Item) => (q ? matches.includes(i) : FILTERS.some((f) => filters.has(f.id) && f.match(i))) || i.id === selected || i.id === info?.id || highlight.includes(i.id);
   const states = useMemo(() => Object.fromEntries(facilities.map((f) => [f.id, f])), [facilities]);
   // phone: a selection made outside the map (e.g. from the list) opens that point's card and brings it into view
   useEffect(() => {
@@ -200,10 +204,15 @@ export function FestivalMap({ facilities, selected, onPick, lang = "ro", variant
           <BaseMap venue={venue}/>
           {/* live heat */}
           {heat && facilities.map((f) => { const m = FACILITIES.find((x) => x.id === f.id); return m && f.waitMin > 3 && f.status !== "closed" ? <circle key={`h${f.id}`} cx={m.x} cy={m.y} r={28 + f.waitMin * 4} fill={waitColor(f.waitMin)} opacity={.22} style={{ mixBlendMode: dark ? "screen" : "multiply" }}/> : null; })}
-          {/* redirect arcs for approved fixes (ops) */}
-          {clusters.filter((c) => c.status === "assigned").flatMap((c) => (c.fix.redirect?.shares ?? []).filter((s) => s.facilityId !== c.facilityId).map((s) => { const a = FACILITIES.find((x) => x.id === c.facilityId), b = FACILITIES.find((x) => x.id === s.facilityId); if (!a || !b) return null; const mx = (a.x + b.x) / 2, my = Math.min(a.y, b.y) - 60; return <path key={`arc${c.id}${s.facilityId}`} d={`M${a.x} ${a.y} Q${mx} ${my} ${b.x} ${b.y}`} fill="none" stroke="var(--color-info)" strokeWidth={u(1.5 + s.share * 3)} strokeDasharray={`${u(6)} ${u(5)}`}><animate attributeName="stroke-dashoffset" from={u(22)} to="0" dur="1s" repeatCount="indefinite"/></path>; }))}
+          {/* phone redirects the organizer sent (ops) */}
+          {redirects.flatMap((r) => r.shares.map((sh) => { const a = FACILITIES.find((x) => x.id === r.fromFacilityId), b = FACILITIES.find((x) => x.id === sh.facilityId); if (!a || !b) return null; const mx = (a.x + b.x) / 2, my = Math.min(a.y, b.y) - 60; return <path key={`arc${r.fromFacilityId}${sh.facilityId}`} d={`M${a.x} ${a.y} Q${mx} ${my} ${b.x} ${b.y}`} fill="none" stroke="var(--color-info)" strokeWidth={u(1.5 + sh.share * 3)} strokeDasharray={`${u(6)} ${u(5)}`}><animate attributeName="stroke-dashoffset" from={u(22)} to="0" dur="1s" repeatCount="indefinite"/></path>; }))}
           {/* open incident clusters (ops) */}
           {clusters.filter((c) => c.status !== "resolved").map((c) => { const m = FACILITIES.find((x) => x.id === c.facilityId); return m ? <circle key={`cl${c.id}`} cx={m.x} cy={m.y} r={u(18)} fill="none" stroke="var(--color-crit)" strokeWidth={u(2)}><animate attributeName="r" values={`${u(14)};${u(34)}`} dur="1.4s" repeatCount="indefinite"/><animate attributeName="opacity" values="1;0" dur="1.4s" repeatCount="indefinite"/></circle> : null; })}
+          {/* places the assistant named (ops) */}
+          {highlight.map((id) => { const it = items.find((i) => i.id === id); return it ? <g key={`hl${id}`} pointerEvents="none">
+            <circle cx={it.x} cy={it.y} r={u(24)} fill="none" stroke="var(--color-neon)" strokeWidth={u(3)}><animate attributeName="r" values={`${u(18)};${u(30)};${u(18)}`} dur="1.6s" repeatCount="indefinite"/></circle>
+            <text x={it.x} y={it.y - u(34)} fontSize={u(12)} fontWeight={800} textAnchor="middle" fill="#fff" stroke="#000" strokeWidth={u(3)} paintOrder="stroke">{it.kind === "facility" ? FACILITIES.find((f) => f.id === it.id)?.short ?? it.name : it.label?.[lang] ?? it.name}</text>
+          </g> : null; })}
           {/* set-end shockwave */}
           {shock && (() => { const s = STAGES.find((x) => x.id === shock.stageId); return s ? <circle key={shock.key} cx={s.x} cy={s.y} r={10} fill="none" stroke={dark ? "#39ff14" : "#e5007e"} strokeWidth={u(2)}><animate attributeName="r" from="10" to="320" dur="2s" fill="freeze"/><animate attributeName="opacity" from="1" to="0" dur="2s" fill="freeze"/></circle> : null; })()}
           {/* static points from the legend */}

@@ -11,6 +11,8 @@ const TREND: Record<OpsLang, Record<string, string>> = { ro: { up: "crește", do
 export const CONFIDENCE_LABEL: Record<OpsLang, Record<string, string>> = { ro: { high: "Sigur", medium: "Probabil", low: "Incert" }, en: { high: "Sure", medium: "Likely", low: "Uncertain" } };
 
 const placeFor = (f: FactSheet, id: string) => f.places.find(p => p.id === id);
+/** Romanian count: "1 raport", "5 rapoarte", "23 de rapoarte". */
+export const roCount = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : (n % 100 >= 20 || (n > 0 && n % 100 === 0)) ? `${n} de ${many}` : `${n} ${many}`);
 
 export function causeText(p: ProblemFact, f: FactSheet): string {
   const ro = f.lang === "ro";
@@ -25,7 +27,7 @@ export function causeText(p: ProblemFact, f: FactSheet): string {
     ? `Mai ales fluxul obișnuit; ${top.sharePct}% vine de la setul ${top.artist}, terminat la ${top.ended}.`
     : `Mostly the normal flow; ${top.sharePct}% comes from ${top.artist}'s set, which ended at ${top.ended}.`;
   return ro
-    ? `Nu ține de un set: fluxul obișnuit e peste capacitatea estimată a locului (${place?.servingPoints ?? "?"} puncte de servire).`
+    ? `Nu ține de un set: fluxul obișnuit e peste capacitatea estimată a locului (${roCount(place?.servingPoints ?? 0, "punct de servire", "puncte de servire")}).`
     : `Not tied to a set: the normal flow is above this place's estimated capacity (${place?.servingPoints ?? "?"} serving points).`;
 }
 
@@ -45,8 +47,8 @@ export function evidenceText(p: ProblemFact, lang: OpsLang): string {
   const sensor = e.sensor ? (ro ? "senzor la fața locului" : "on-site sensor") : (ro ? "fără senzor" : "no sensor");
   if (!e.reports15) return ro ? `Nicio raportare în 15 min, ${sensor}; estimare din modelul de cozi.` : `No reports in 15 min, ${sensor}; estimate from the queue model.`;
   return ro
-    ? `${e.reports15} rapoarte în 15 min (${e.human15} de la oameni, ${e.validatedPct}% validate), ${sensor}.`
-    : `${e.reports15} reports in 15 min (${e.human15} from people, ${e.validatedPct}% validated), ${sensor}.`;
+    ? `${roCount(e.reports15, "raport", "rapoarte")} în 15 min (${e.human15} de la oameni, ${e.validatedPct}% validate), ${sensor}.`
+    : `${e.reports15} ${e.reports15 === 1 ? "report" : "reports"} in 15 min (${e.human15} from people, ${e.validatedPct}% validated), ${sensor}.`;
 }
 
 function nextWaveSentence(f: FactSheet): string {
@@ -178,10 +180,10 @@ function answerReliable(f: FactSheet): string {
   const sensors = f.places.filter(p => p.sensor).length;
   const top = f.problems[0];
   const parts = [ro
-    ? `Acum vin ${s.reportsPerMin} rapoarte pe minut, ${s.validatedPct}% validate; ${s.phonesConnected} telefoane reale sunt conectate, restul raportorilor sunt simulați în acest demo.`
+    ? `Acum vin ${roCount(s.reportsPerMin, "raport", "rapoarte")} pe minut, ${s.validatedPct}% validate; ${s.phonesConnected === 1 ? "un telefon real e conectat" : `${roCount(s.phonesConnected, "telefon", "telefoane")} reale sunt conectate`}, restul raportorilor sunt simulați în acest demo.`
     : `${s.reportsPerMin} reports a minute are coming in, ${s.validatedPct}% validated; ${s.phonesConnected} real phones are connected, the other reporters are simulated in this demo.`,
   ro
-    ? `${sensors} din ${f.places.length} locuri au senzori; la celelalte, așteptarea e estimată din rapoarte și modelul de cozi. Capacitățile, mulțimile și orele seturilor sunt estimate.`
+    ? `${sensors} din ${f.places.length} de locuri au senzori; la celelalte, așteptarea e estimată din rapoarte și modelul de cozi. Capacitățile, mulțimile și orele seturilor sunt estimate.`
     : `${sensors} of ${f.places.length} places have sensors; elsewhere the wait is estimated from reports and the queue model. Capacities, crowd sizes and set times are estimates.`];
   if (top) parts.push(ro ? `Pentru ${tag(top.placeId)}: ${CONFIDENCE_LABEL.ro[top.confidence]}. ${evidenceText(top, "ro")}` : `For ${tag(top.placeId)}: ${CONFIDENCE_LABEL.en[top.confidence]}. ${evidenceText(top, "en")}`);
   return parts.join(" ");

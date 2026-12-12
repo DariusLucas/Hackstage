@@ -197,7 +197,22 @@ export interface DeviceProfile {
 // ───────────────────────── opt-in location (aggregated only) ─────────────────────────
 
 /** One grid cell of the density layer. Only cells with at least `k` sharing phones are ever sent. */
-export interface DensityCell { x: number; y: number; n: number; level: 0 | 1 | 2 | 3 | 4 }
+export interface DensityCell { x: number; y: number; n: number; level: 0 | 1 | 2 | 3 | 4; /** estimated people per m² */ ppm: number }
+
+/** A named place (stage, toilets, bar, gate...) and how crowded the area right around it is. */
+export interface DensityHotspot {
+  id: string;
+  kind: "stage" | FacilityKind;
+  name: string;
+  x: number;
+  y: number;
+  /** estimated people within the place's radius */
+  estimated: number;
+  /** densest spot there, people per m² */
+  peakPpm: number;
+  level: 0 | 1 | 2 | 3 | 4;
+  trend: "up" | "down" | "flat";
+}
 
 export interface ZoneDensity {
   zoneId: string;
@@ -222,9 +237,13 @@ export interface LocationDensity {
   /** of `sharing`, phones of real participants (the rest is the simulated crowd) */
   realDevices: number;
   estimatedPeople: number;
+  /** map units -> metres (estimate from the official map; the organisers do not publish a scale) */
+  metersPerUnit: number;
   cells: DensityCell[];
   hiddenCells: number;
   zones: ZoneDensity[];
+  /** busiest named places first */
+  hotspots: DensityHotspot[];
 }
 
 export interface PostEventReport {

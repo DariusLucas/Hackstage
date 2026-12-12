@@ -324,7 +324,7 @@ export function Live({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
               )}
             </>
           )}
-          {showDensity && w.density && <DensityPanel d={w.density} />}
+          {showDensity && w.density && <DensityPanel d={w.density} onPick={handlePick} />}
         </div>
       </div>
     </div>
@@ -341,36 +341,55 @@ function Readout({ label, children, className = "" }: { label: string; children:
 }
 
 /**
- * Crowd from opt-in phone locations: numbers per zone only. Zones with fewer than k phones show no number,
- * and nothing here (or in the data behind it) identifies a person or a route.
+ * Crowd from opt-in phone locations: the busiest named places (people and people/m²) and totals per zone.
+ * Cells and places with fewer than k phones show no number; nothing here identifies a person or a route.
  */
-function DensityPanel({ d }: { d: LocationDensity }) {
+function DensityPanel({ d, onPick }: { d: LocationDensity; onPick: (facilityId: string) => void }) {
   const [open, setOpen] = useState(true);
   const fmt = (n: number) => n.toLocaleString("ro-RO");
+  const trendIcon = (t: "up" | "down" | "flat") => t === "up" ? TrendingUp : t === "down" ? TrendingDown : MoveRight;
+  const hot = d.hotspots.slice(0, 8);
   return (
     <div data-testid="density-panel" className="panel shrink-0 rounded-xl border border-line">
-      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left">
+      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left">
         <span>
           <span className="block text-[13px] font-semibold text-ink">Aglomerație din locații partajate</span>
           <span className="block font-mono text-[11px] text-muted">~{fmt(d.estimatedPeople)} oameni · {fmt(d.sharing)} telefoane</span>
         </span>
         <ChevronDown size={14} className={cx("shrink-0 text-muted transition-transform", open && "rotate-180")} />
       </button>
-      {open && <div className="border-t border-line px-3 pb-2.5 pt-2">
-        <div className="mb-2 flex h-1.5 overflow-hidden rounded-[1px]">{DENSITY_COLORS.map((c) => <i key={c} className="flex-1" style={{ background: c }} />)}</div>
+      {open && <div className="border-t border-line px-3.5 pb-3 pt-2.5">
+        <div className="flex h-1.5 overflow-hidden rounded-[1px]">{DENSITY_COLORS.slice(1).map((c) => <i key={c} className="flex-1" style={{ background: c }} />)}</div>
+        <div className="mt-0.5 flex justify-between font-mono text-[9.5px] text-muted"><span>0,5</span><span>1,5</span><span>3</span><span>4,5+ pers/m²</span></div>
+        <p className="mb-1 mt-2.5 text-[10.5px] font-semibold uppercase tracking-wide text-muted">Cele mai aglomerate locuri</p>
+        <ul className="space-y-0.5">
+          {hot.map((h) => {
+            const Trend = trendIcon(h.trend);
+            const clickable = h.kind !== "stage";
+            return <li key={h.id}>
+              <button type="button" disabled={!clickable} onClick={() => clickable && onPick(h.id)} className={cx("flex w-full items-center gap-2 rounded-md px-1 py-1 text-left text-[12px]", clickable && "hover:bg-surface-2")}>
+                <i className="h-2 w-2 shrink-0 rounded-full" style={{ background: DENSITY_COLORS[h.level] }} />
+                <span className="min-w-0 flex-1 truncate text-ink">{h.name}</span>
+                <span className="shrink-0 font-mono text-[11.5px] text-ink-2">~{fmt(h.estimated)}</span>
+                <span className="w-[62px] shrink-0 text-right font-mono text-[11.5px] font-semibold" style={{ color: DENSITY_COLORS[h.level] }}>{h.peakPpm.toLocaleString("ro-RO")}/m²</span>
+                <Trend size={11} className="shrink-0 text-muted" />
+              </button>
+            </li>;
+          })}
+        </ul>
+        <p className="mb-1 mt-2.5 text-[10.5px] font-semibold uppercase tracking-wide text-muted">Pe zone</p>
         <ul className="space-y-1">
           {d.zones.map((z) => {
             const zone = ZONES.find((x) => x.id === z.zoneId);
-            const Trend = z.trend === "up" ? TrendingUp : z.trend === "down" ? TrendingDown : MoveRight;
-            const lvl = CROWD_LEVELS[z.level]!;
-            return <li key={z.zoneId} className="flex items-center gap-2 text-[11.5px]">
-              <i className="h-2 w-2 shrink-0 rounded-full" style={{ background: z.suppressed ? "var(--color-line-strong)" : DENSITY_COLORS[z.level] }} title={z.suppressed ? undefined : lvl.label.ro} />
+            const Trend = trendIcon(z.trend);
+            return <li key={z.zoneId} className="flex items-center gap-2 px-1 text-[11.5px]">
+              <i className="h-2 w-2 shrink-0 rounded-full" style={{ background: z.suppressed ? "var(--color-line-strong)" : DENSITY_COLORS[z.level] }} title={z.suppressed ? undefined : CROWD_LEVELS[z.level]!.label.ro} />
               <span className="min-w-0 flex-1 truncate text-ink-2">{zone?.name.ro ?? z.zoneId}</span>
               <span className="flex shrink-0 items-center gap-1 font-mono text-ink">{z.suppressed ? <span className="text-muted">sub {d.k} tel.</span> : <>~{fmt(z.estimated)}<Trend size={11} className="text-muted" /></>}</span>
             </li>;
           })}
         </ul>
-        <p className="mt-2 text-[10px] leading-snug text-muted">Doar telefoanele care au ales să partajeze, estimat la {Math.round(d.optInRate * 100)}% din public. Celulele sub {d.k} telefoane nu apar. Fără puncte, nume sau trasee.{d.realDevices ? ` ${d.realDevices} ${d.realDevices === 1 ? "telefon real" : "telefoane reale"}, restul simulat.` : " Mulțime simulată pentru demo."}</p>
+        <p className="mt-2.5 text-[10px] leading-snug text-muted">Celule de ~{Math.round(d.cellSize * d.metersPerUnit)}×{Math.round(d.cellSize * d.metersPerUnit)} m. Doar telefoanele care au ales să partajeze, estimat la {Math.round(d.optInRate * 100)}% din public; celulele sub {d.k} telefoane nu apar. Fără puncte, nume sau trasee. 4+ pers/m² = mulțime densă, 5+ = periculos.{d.realDevices ? ` ${d.realDevices} ${d.realDevices === 1 ? "telefon real" : "telefoane reale"}, restul simulat.` : " Mulțime simulată pentru demo."}</p>
       </div>}
     </div>
   );

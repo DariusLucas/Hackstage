@@ -226,9 +226,9 @@ export function FestivalMap({ facilities, selected, onPick, lang = "ro", variant
           <BaseMap venue={venue}/>
           {/* opt-in location density (ops): blurred cells, never individual points */}
           {density && density.cells.length > 0 && <g pointerEvents="none" data-testid="density-layer">
-            <defs><filter id={blurId} x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation={density.cellSize * .6}/></filter></defs>
-            <g filter={`url(#${blurId})`} opacity={.5}>
-              {density.cells.filter((c) => c.level > 0).map((c) => <rect key={`${c.x},${c.y}`} x={c.x - 2} y={c.y - 2} width={density.cellSize + 4} height={density.cellSize + 4} fill={DENSITY_COLORS[c.level]} opacity={.45 + c.level * .12}/>)}
+            <defs><filter id={blurId} x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation={density.cellSize * .42}/></filter></defs>
+            <g filter={`url(#${blurId})`} opacity={.8}>
+              {density.cells.map((c) => <rect key={`${c.x},${c.y}`} x={c.x - .5} y={c.y - .5} width={density.cellSize + 1} height={density.cellSize + 1} fill={DENSITY_COLORS[c.level]} opacity={.5 + c.level * .12}/>)}
             </g>
           </g>}
           {/* live heat */}
@@ -259,6 +259,12 @@ export function FestivalMap({ facilities, selected, onPick, lang = "ro", variant
       <svg className="pointer-events-none absolute inset-0 block h-full w-full" style={{ overflow: "hidden", textRendering: "geometricPrecision" }} aria-hidden="true">
         {poiShown.filter((i) => showPoiLabels || (q && matches.includes(i)) || info?.id === i.id).map((i) => { const p = project(i.x, i.y); const hit = q && matches.includes(i); return <text key={`l${i.id}`} x={p.x} y={p.y + (variant === "phone" ? 9 : 8) * (hit ? 1.5 : 1) * p.k + 11} fontSize={10.5} fontWeight={600} textAnchor="middle" fill={palette.text} stroke={palette.ground} strokeWidth={3} strokeLinejoin="round" paintOrder="stroke">{i.label?.[lang] ?? i.name}</text>; })}
         {FACILITIES.map((m) => { const f = states[m.id]; const it = items.find((i) => i.id === m.id && i.kind === "facility")!; if (!f || !visible(it)) return null; const sel = selected === m.id; const closed = f.status === "closed"; const hit = q && matches.includes(it); if (!(showFacilityLabels || sel || hit || f.status === "critical" || closed)) return null; const p = project(m.x, m.y); const r = Math.max(10, Math.min(22, 9 + Math.sqrt(f.waitMin) * 3)) * (variant === "phone" ? 1.05 : 1); return <text key={`l${m.id}`} x={p.x} y={p.y + r * p.k + 12} fontSize={variant === "phone" ? 11.5 : 11} fontWeight={700} textAnchor="middle" fill={palette.text} stroke={palette.ground} strokeWidth={3.2} strokeLinejoin="round" paintOrder="stroke">{m.short} · {closed ? "×" : f.waitMin < 1 ? UI.free[lang] : `${Math.round(f.waitMin)}′`}</text>; })}
+        {/* busiest places by shared locations (ops): a number and people/m², never who */}
+        {density && !compact && density.hotspots.slice(0, 7).map((h) => { const p = project(h.x, h.y); const y = p.y - (h.kind === "stage" ? 30 : 24 * p.k + 6); const label = `~${h.estimated.toLocaleString("ro-RO")} · ${h.peakPpm.toLocaleString("ro-RO")}/m²`; const w = label.length * 6.1 + 22; return <g key={`hs${h.id}`} data-testid="density-hotspot">
+          <rect x={p.x - w / 2} y={y - 10} width={w} height={20} rx={10} fill="rgba(8,10,20,.82)" stroke={DENSITY_COLORS[h.level]} strokeWidth={1.4}/>
+          <circle cx={p.x - w / 2 + 10} cy={y} r={4} fill={DENSITY_COLORS[h.level]}/>
+          <text x={p.x - w / 2 + 18} y={y + 3.8} fontSize={10.5} fontWeight={700} fill="#fff" fontFamily="JetBrains Mono, ui-monospace, monospace">{label}</text>
+        </g>; })}
         {/* stages */}
         {STAGES.map((s) => { const it = items.find((i) => i.kind === "stage" && i.id === s.id)!; if (!visible(it)) return null; const playing = LINEUP.some((x) => x.stageId === s.id && festivalMinute !== undefined && x.start <= festivalMinute && x.end > festivalMinute); const named = pxPerUnit > .5 || info?.id === s.id; const fs = compact ? 11 : 12.5; const w = named ? s.name.length * fs * .66 + 34 : 26; const { x, y } = project(s.x, s.y); return <g key={s.id} onClick={clickable(() => setInfo(it))} className="pointer-events-auto cursor-pointer">
           <rect x={x - w / 2} y={y - 13} width={w} height={26} rx={13} fill={palette.buildingDark} stroke={playing ? (dark ? "#39ff14" : palette.golden) : "#fff"} strokeWidth={playing ? 2.5 : 1.2}/>

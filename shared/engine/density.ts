@@ -1,27 +1,37 @@
 /**
  * Opt-in location sharing, aggregated.
  *
- * Phones that opted in report where they are; the organizer only ever gets counts per grid cell and per zone.
- * Cells with fewer than K phones are dropped before anything leaves the engine, and no position history is kept:
- * each phone has one current spot, deleted the moment sharing is turned off.
+ * Phones that opted in report where they are; the organizer only ever gets counts per grid cell, per named place and
+ * per zone. Cells with fewer than K phones are dropped before anything leaves the engine, and no position history is
+ * kept: each phone has one current spot, deleted the moment sharing is turned off.
+ *
+ * Cells are ~8 × 8 m. K = 10 phones in 64 m² is about 0.5 people/m² at the assumed opt-in rate, so the cells that
+ * disappear are exactly the quiet ones: the privacy rule costs no detail where it matters (crowded spots).
  *
  * For the demo the crowd that shares is simulated from the schedule and the live queues (OPT_IN_RATE of the people
- * at each stage, queue and point of interest), and real phones that opt in are added on top with a simulated walk
- * on the grounds (the demo is not run in Costinești, so a real GPS fix would land outside the map).
+ * at each stage front, queue and point of interest), and real phones that opt in are added on top with a simulated
+ * walk on the grounds (the demo is not run in Costinești, so a real GPS fix would land outside the map).
  */
-import type { DensityCell, FacilityState, LineupSlot, LocationDensity, ZoneDensity } from "../types";
+import type { DensityCell, DensityHotspot, FacilityState, LineupSlot, LocationDensity, ZoneDensity } from "../types";
 import { FACILITIES, POIS, SITE_VIEW, STAGES, ZONES } from "../venue";
 import { gaussian, mulberry32 } from "./rng";
 
-export const DENSITY_CELL = 40;
+/** map units per cell side (16 units ≈ 8 m) */
+export const DENSITY_CELL = 16;
 export const DENSITY_K = 10;
 export const OPT_IN_RATE = 0.3;
+/** Estimate: the official map frame (2000 units) spans about 1 km of the Costinești grounds. */
+export const METERS_PER_UNIT = 0.5;
+const CELL_M2 = (DENSITY_CELL * METERS_PER_UNIT) ** 2;
 /** people walking around between stages, bars and shops (estimate) */
 const ROAMING = 22000;
-/** estimated people per cell for levels 1..4 */
-const CELL_LEVELS = [20, 80, 220, 480];
-/** estimated people per map unit² for zone levels 1..4 */
-const ZONE_LEVELS = [0.008, 0.03, 0.08, 0.16];
+/**
+ * People per m² for levels 1..4. Crowd-safety practice treats ~2 /m² as a full standing crowd, 4+ /m² as dense,
+ * and 5+ /m² as dangerous (Fruin levels of service; UK Green Guide).
+ */
+export const PPM_LEVELS = [0.5, 1.5, 3, 4.5];
+/** average people per m² over a whole zone, levels 1..4 */
+const ZONE_PPM_LEVELS = [0.1, 0.3, 0.7, 1.4];
 
 export interface SharedSpot { x: number; y: number; tx: number; ty: number }
 
@@ -45,19 +55,20 @@ export function zoneAt(x: number, y: number): string | undefined {
   return ZONES.find((z) => x >= z.rect.x && x < z.rect.x + z.rect.w && y >= z.rect.y && y < z.rect.y + z.rect.h)?.id;
 }
 
-const levelOf = (value: number, steps: number[]) => (steps.findIndex((s) => value < s) === -1 ? 4 : steps.findIndex((s) => value < s)) as 0 | 1 | 2 | 3 | 4;
+const levelOf = (value: number, steps: number[]) => { const i = steps.findIndex((s) => value < s); return (i === -1 ? 4 : i) as 0 | 1 | 2 | 3 | 4; };
 
-/** Adds `mass` people around (x, y) with a gaussian spread, keeping the total mass. */
-function splat(grid: Float64Array, x: number, y: number, mass: number, sigma: number) {
+/** Adds `mass` people around (x, y) with a gaussian spread (sx, sy), keeping the total mass. */
+function splat(grid: Float64Array, x: number, y: number, mass: number, sx: number, sy = sx) {
   if (mass <= 0) return;
-  const cx = (x - SITE_VIEW.x) / DENSITY_CELL, cy = (y - SITE_VIEW.y) / DENSITY_CELL, r = Math.ceil((sigma * 3) / DENSITY_CELL);
-  const c0 = Math.max(0, Math.floor(cx) - r), c1 = Math.min(COLS - 1, Math.floor(cx) + r);
-  const r0 = Math.max(0, Math.floor(cy) - r), r1 = Math.min(ROWS - 1, Math.floor(cy) + r);
+  const cx = (x - SITE_VIEW.x) / DENSITY_CELL, cy = (y - SITE_VIEW.y) / DENSITY_CELL;
+  const rx = Math.ceil((sx * 3) / DENSITY_CELL), ry = Math.ceil((sy * 3) / DENSITY_CELL);
+  const c0 = Math.max(0, Math.floor(cx) - rx), c1 = Math.min(COLS - 1, Math.floor(cx) + rx);
+  const r0 = Math.max(0, Math.floor(cy) - ry), r1 = Math.min(ROWS - 1, Math.floor(cy) + ry);
   let total = 0;
   const weights: number[] = [];
   for (let row = r0; row <= r1; row++) for (let col = c0; col <= c1; col++) {
     const dx = (col + 0.5 - cx) * DENSITY_CELL, dy = (row + 0.5 - cy) * DENSITY_CELL;
-    const w = Math.exp(-(dx * dx + dy * dy) / (2 * sigma * sigma));
+    const w = Math.exp(-(dx * dx) / (2 * sx * sx) - (dy * dy) / (2 * sy * sy));
     weights.push(w); total += w;
   }
   if (!total) return;
@@ -66,6 +77,7 @@ function splat(grid: Float64Array, x: number, y: number, mass: number, sigma: nu
 }
 
 const TARGETS = () => [...STAGES.map((s) => ({ x: s.x, y: s.y })), ...FACILITIES.filter((f) => !f.ticketsAllowed).map((f) => ({ x: f.x, y: f.y })), ...POIS.map((p) => ({ x: p.x, y: p.y }))];
+const inSite = (p: { x: number; y: number }) => p.x >= SITE_VIEW.x && p.x < SITE_VIEW.x + SITE_VIEW.w && p.y >= SITE_VIEW.y && p.y < SITE_VIEW.y + SITE_VIEW.h;
 
 /** A real phone that just opted in: start near its zone and walk between places on the grounds. */
 export function newSpot(zoneId: string, rng: () => number): SharedSpot {
@@ -86,17 +98,31 @@ export function moveSpot(spot: SharedSpot, rng: () => number, step = 4) {
   spot.x += (dx / d) * step; spot.y += (dy / d) * step;
 }
 
+/** Where the audience stands relative to the stage marker, and how far it spreads (map units). */
+const STAGE_CROWD: Record<string, { dx: number; dy: number; sx: number; sy: number }> = {
+  main: { dx: 0, dy: -110, sx: 150, sy: 95 },
+  second: { dx: 0, dy: 60, sx: 80, sy: 55 },
+  third: { dx: 0, dy: -55, sx: 70, sy: 40 },
+  fool: { dx: 0, dy: 14, sx: 12, sy: 9 },
+};
+const HOTSPOT_RADIUS = { stage: 170, gate: 22, other: 16 } as const;
+
 export function computeDensity(input: { t: number; seed: number; lineup: LineupSlot[]; facilities: FacilityState[]; spots: Iterable<SharedSpot>; prev?: LocationDensity }): LocationDensity {
   const grid = new Float64Array(COLS * ROWS);
   // simulated crowd that shares, as OPT_IN_RATE of the people at each place
-  for (const s of STAGES) splat(grid, s.x, s.y + 40, stagePeople(input.lineup, s.id, input.t) * OPT_IN_RATE, s.id === "main" ? 85 : 55);
-  for (const st of input.facilities) { const f = FACILITIES.find((x) => x.id === st.id); if (f && st.queue > 0) splat(grid, f.x, f.y, st.queue * OPT_IN_RATE, 22); }
-  const spots = TARGETS().filter((p) => p.x >= SITE_VIEW.x && p.x < SITE_VIEW.x + SITE_VIEW.w && p.y >= SITE_VIEW.y && p.y < SITE_VIEW.y + SITE_VIEW.h);
-  for (const p of spots) splat(grid, p.x, p.y, (ROAMING * OPT_IN_RATE) / Math.max(1, spots.length), 38);
+  for (const s of STAGES) {
+    const shape = STAGE_CROWD[s.id] ?? { dx: 0, dy: 20, sx: 26, sy: 20 };
+    const m = stagePeople(input.lineup, s.id, input.t) * OPT_IN_RATE;
+    // packed front rows close to the stage, a looser crowd behind
+    splat(grid, s.x + shape.dx, s.y + shape.dy * 0.55, m * 0.35, shape.sx * 0.5, shape.sy * 0.45);
+    splat(grid, s.x + shape.dx, s.y + shape.dy, m * 0.65, shape.sx, shape.sy);
+  }
+  for (const st of input.facilities) { const f = FACILITIES.find((x) => x.id === st.id); if (f && st.queue > 0) splat(grid, f.x, f.y + 6, st.queue * OPT_IN_RATE * 1.6, 7, 9); }
+  const roaming = roamingLayer();
+  for (let i = 0; i < grid.length; i++) grid[i]! += roaming[i]!;
   // stable within a festival minute, so the map breathes instead of flickering
   const rng = mulberry32(input.seed * 7919 + Math.floor(input.t));
-  for (let i = 0; i < grid.length; i++) if (grid[i]! > 0.5) grid[i] = Math.max(0, Math.round(grid[i]! * (1 + 0.07 * gaussian(rng))));
-    else grid[i] = 0;
+  for (let i = 0; i < grid.length; i++) grid[i] = grid[i]! > 0.5 ? Math.max(0, Math.round(grid[i]! * (1 + 0.06 * gaussian(rng)))) : 0;
   // real phones that opted in
   let realDevices = 0;
   for (const spot of input.spots) {
@@ -105,6 +131,7 @@ export function computeDensity(input: { t: number; seed: number; lineup: LineupS
     grid[row * COLS + col]! += 1; realDevices++;
   }
 
+  const ppmOf = (n: number) => Math.round((n / OPT_IN_RATE / CELL_M2) * 10) / 10;
   const cells: DensityCell[] = [];
   const zoneSum = new Map<string, number>(ZONES.map((z) => [z.id, 0]));
   let sharing = 0, hiddenCells = 0;
@@ -116,25 +143,58 @@ export function computeDensity(input: { t: number; seed: number; lineup: LineupS
     const zone = zoneAt(x + DENSITY_CELL / 2, y + DENSITY_CELL / 2);
     if (zone) zoneSum.set(zone, zoneSum.get(zone)! + n);
     if (n < DENSITY_K) { hiddenCells++; continue; }
-    cells.push({ x, y, n, level: levelOf(n / OPT_IN_RATE, CELL_LEVELS) });
+    const ppm = ppmOf(n);
+    cells.push({ x, y, n, ppm, level: levelOf(ppm, PPM_LEVELS) });
   }
+
   const zones: ZoneDensity[] = ZONES.map((z) => {
     const n = zoneSum.get(z.id) ?? 0, suppressed = n < DENSITY_K, estimated = suppressed ? 0 : Math.round(n / OPT_IN_RATE);
-    // overlapping rects: the zone checked first owns the overlap, so use the area it really owns
-    const area = ownedArea(z.id);
     const before = input.prev?.zones.find((x) => x.zoneId === z.id);
     const trend = !before || before.suppressed || suppressed ? "flat" : estimated > before.estimated * 1.03 ? "up" : estimated < before.estimated * 0.97 ? "down" : before.trend;
-    return { zoneId: z.id, sharing: suppressed ? 0 : n, estimated, level: suppressed ? 0 : levelOf(estimated / area, ZONE_LEVELS), trend, suppressed };
+    return { zoneId: z.id, sharing: suppressed ? 0 : n, estimated, level: suppressed ? 0 : levelOf(estimated / ownedAreaM2(z.id), ZONE_PPM_LEVELS), trend, suppressed };
   });
-  return { at: input.t, cellSize: DENSITY_CELL, k: DENSITY_K, optInRate: OPT_IN_RATE, sharing, realDevices, estimatedPeople: Math.round(sharing / OPT_IN_RATE), cells, hiddenCells, zones };
+
+  // named places: only cells that passed the k rule count, so a place never reveals a hidden cell
+  const places = [
+    ...STAGES.map((s) => { const sh = STAGE_CROWD[s.id]; return { id: s.id, kind: "stage" as const, name: s.name, x: s.x + (sh?.dx ?? 0), y: s.y + (sh?.dy ?? 20), mx: s.x, my: s.y, r: s.id === "main" ? HOTSPOT_RADIUS.stage : HOTSPOT_RADIUS.stage * 0.6 }; }),
+    ...FACILITIES.map((f) => ({ id: f.id, kind: f.kind, name: f.short, x: f.x, y: f.y, mx: f.x, my: f.y, r: f.kind === "gate" ? HOTSPOT_RADIUS.gate : HOTSPOT_RADIUS.other })),
+  ];
+  const hotspots: DensityHotspot[] = [];
+  for (const p of places) {
+    let n = 0, peak = 0;
+    for (const c of cells) { if (Math.hypot(c.x + DENSITY_CELL / 2 - p.x, c.y + DENSITY_CELL / 2 - p.y) > p.r) continue; n += c.n; peak = Math.max(peak, c.ppm); }
+    if (n < DENSITY_K) continue;
+    const estimated = Math.round(n / OPT_IN_RATE / 10) * 10;
+    const before = input.prev?.hotspots?.find((h) => h.id === p.id);
+    const trend = !before ? "flat" : estimated > before.estimated * 1.04 ? "up" : estimated < before.estimated * 0.96 ? "down" : before.trend;
+    hotspots.push({ id: p.id, kind: p.kind, name: p.name, x: p.mx, y: p.my, estimated, peakPpm: peak, level: levelOf(peak, PPM_LEVELS), trend });
+  }
+  hotspots.sort((a, b) => b.peakPpm - a.peakPpm || b.estimated - a.estimated);
+
+  return { at: input.t, cellSize: DENSITY_CELL, k: DENSITY_K, optInRate: OPT_IN_RATE, metersPerUnit: METERS_PER_UNIT, sharing, realDevices, estimatedPeople: Math.round(sharing / OPT_IN_RATE), cells, hiddenCells, zones, hotspots };
+}
+
+/** People walking between places: depends only on the layout, so it is built once per venue. */
+let roamingCache: { key: string; grid: Float64Array } | undefined;
+function roamingLayer(): Float64Array {
+  const key = POIS.map((p) => p.id).join("|") + FACILITIES.length;
+  if (roamingCache?.key === key) return roamingCache.grid;
+  const grid = new Float64Array(COLS * ROWS);
+  const spots = TARGETS().filter(inSite);
+  for (const p of spots) {
+    splat(grid, p.x, p.y, (ROAMING * 0.55 * OPT_IN_RATE) / Math.max(1, spots.length), 10);
+    splat(grid, p.x, p.y, (ROAMING * 0.45 * OPT_IN_RATE) / Math.max(1, spots.length), 34);
+  }
+  roamingCache = { key, grid };
+  return grid;
 }
 
 const areaCache = new Map<string, number>();
-function ownedArea(zoneId: string): number {
+function ownedAreaM2(zoneId: string): number {
   const key = `${ZONES.map((z) => `${z.id}:${z.rect.x},${z.rect.y},${z.rect.w},${z.rect.h}`).join("|")}#${zoneId}`;
   const hit = areaCache.get(key); if (hit) return hit;
   let cells = 0;
   for (let row = 0; row < ROWS; row++) for (let col = 0; col < COLS; col++) if (zoneAt(SITE_VIEW.x + (col + 0.5) * DENSITY_CELL, SITE_VIEW.y + (row + 0.5) * DENSITY_CELL) === zoneId) cells++;
-  const area = Math.max(1, cells * DENSITY_CELL * DENSITY_CELL);
+  const area = Math.max(1, cells * CELL_M2);
   areaCache.set(key, area); return area;
 }

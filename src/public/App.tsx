@@ -24,6 +24,7 @@ import type { PlaceReading } from "@shared/engine/manual";
 import { rangeText, waitText } from "@/ui/map/crowd";
 import { ReportButton, ReportSheet } from "@/ui/report/ReportSheet";
 import { manualPlaces } from "@shared/engine/manual";
+import { REPORTS_PER_SPIN } from "@shared/engine/crowdReports";
 
 const levels: QueueLevel[] = ["S", "M", "L"];
 const levelColor = { S: "var(--color-ok)", M: "var(--color-warn)", L: "var(--color-crit)" };
@@ -116,7 +117,6 @@ function PhoneApp({pulse}:{pulse:PublicPulse}) {
   const langCopy = copy[lang];
   const reputationIndex = me?.reputation === "nou" ? 0 : me?.reputation === "localnic" ? 1 : me?.reputation === "veteran" ? 2 : 3;
   const sortedFacilities = useMemo(() => [...FACILITIES].sort((a, b) => manual ? ((manual.places[b.id]?.wait?.mid ?? -1) - (manual.places[a.id]?.wait?.mid ?? -1)) : (state?.facilities.find((f) => f.id === b.id)?.waitMin ?? 0) - (state?.facilities.find((f) => f.id === a.id)?.waitMin ?? 0)), [state?.facilities, manual]);
-  const reports = me?.validatedReports ?? 0;
   const spins = me?.spinsAvailable ?? 0;
   const lastSpins = useRef(spins);
   useEffect(() => { if (spins > lastSpins.current && state?.myReports?.confirmed) { setToast(t(lang, "spinReady")); window.setTimeout(() => setToast(""), 2600); } lastSpins.current = spins; }, [spins]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -170,7 +170,7 @@ function PhoneApp({pulse}:{pulse:PublicPulse}) {
         {statusLine && <div className="mb-3">{statusLine}</div>}
         {/* Phone: reward, map, queues, inbox in one column. Desktop: everything left, the map sticky on the right. */}
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] lg:gap-x-8">
-          <div className="flex min-w-0 flex-col gap-3 lg:col-start-1">{manual && spins > 0 && <RewardStrip lang={lang} spins={spins} reports={reports}/>}{manual ? <ManualIntro lang={lang} hereName={hereId ? FACILITIES.find(f=>f.id===hereId)?.name[lang] : undefined} onStop={()=>setHere(null)}/> : <RewardStrip lang={lang} spins={spins} reports={reports}/>}</div>
+          <div className="flex min-w-0 flex-col gap-3 lg:col-start-1"><RewardStrip lang={lang} spins={spins} filled={state?.myReports?.toward ?? 0} onReport={()=>setReporting(true)}/>{manual && hereId ? <ManualIntro lang={lang} hereName={FACILITIES.find(f=>f.id===hereId)?.name[lang]} onStop={()=>setHere(null)}/> : null}</div>
           <section className="panel min-w-0 overflow-hidden rounded-2xl border border-line lg:sticky lg:top-20 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:self-start">
             <div className="flex items-center justify-between px-4 pt-4"><h2 className="text-[17px] font-semibold">{t(lang,"map")}</h2>{previewing ? <span className="text-[11px] font-medium text-info">{t(lang,"preview")}</span> : <span className="flex items-center gap-1.5 text-[11px] font-medium text-neon"><i className="h-1.5 w-1.5 animate-live rounded-full bg-neon"/>live</span>}</div>
             <VenueSwitch pulse={pulse} lang={lang}/>
@@ -305,14 +305,14 @@ function Hero({lang,next,lineup,clockT}:{lang:Lang;next:PublicState["nextWave"]|
 }
 
 /** Progress to the next wheel spin, or the spin button once one is unlocked. */
-function RewardStrip({lang,spins,reports}:{lang:Lang;spins:number;reports:number}) {
-  const filled = reports % 5;
+function RewardStrip({lang,spins,filled,onReport}:{lang:Lang;spins:number;filled:number;onReport:()=>void}) {
+  const total = REPORTS_PER_SPIN;
   if (spins > 0) return <Link to="/p/roata" className="block"><ShimmerButton background="var(--color-neon)" shimmerColor="#ffffff" borderRadius="14px" className="min-h-14 w-full justify-between border-neon px-5 text-[16px] font-extrabold text-on-neon shadow-[0_0_32px_-8px_var(--color-neon)]"><span>{t(lang,"spin")}</span><Disc3 className="animate-[spin_3s_linear_infinite]"/></ShimmerButton></Link>;
-  return <section className="panel flex items-center gap-3 rounded-2xl border border-line px-4 py-3">
-    <span className="shrink-0 font-display text-[22px] leading-none">{filled}<span className="text-muted">/5</span></span>
-    <div className="flex min-w-12 flex-1 gap-1">{[0,1,2,3,4].map(i=><div key={i} className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-3"><motion.div className="h-full rounded-full bg-neon" initial={false} animate={{width: i<filled ? "100%" : "0%"}} transition={{type:"spring",stiffness:200,damping:24,delay:i*.04}}/></div>)}</div>
-    <span className="shrink-0 whitespace-nowrap text-[12px] text-ink-2">{t(lang,"spinLeftShort",{n:Math.max(0,5-filled)})}</span>
-  </section>;
+  return <button type="button" data-testid="reward-strip" onClick={onReport} className="panel flex w-full items-center gap-3 rounded-2xl border border-line px-4 py-3 text-left transition-colors hover:border-neon/40">
+    <span className="shrink-0 font-display text-[22px] leading-none">{filled}<span className="text-muted">/{total}</span></span>
+    <div className="flex min-w-12 flex-1 gap-1">{Array.from({length:total},(_,i)=>i).map(i=><div key={i} className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-3"><motion.div className="h-full rounded-full bg-neon" initial={false} animate={{width: i<filled ? "100%" : "0%"}} transition={{type:"spring",stiffness:200,damping:24,delay:i*.04}}/></div>)}</div>
+    <span className="shrink-0 whitespace-nowrap text-[12px] text-ink-2">{t(lang,"spinLeftShort",{n:Math.max(0,total-filled)})}</span>
+  </button>;
 }
 
 /** One queue: tap the name to find it on the map; tap Mică/Medie/Mare to report. */

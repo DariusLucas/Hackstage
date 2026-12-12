@@ -42,6 +42,20 @@
   --color-info: #00f2ea;        /* informational, AI suggestions */
   --color-ai: #cc39a4;          /* AI badge accent — use sparingly */
 
+  /* arcade wheel rarity tiers & chrome hardware */
+  --color-tier-legendary: #ffd60a;
+  --color-tier-legendary-2: #ff7b00;
+  --color-tier-epic: #ff3df0;
+  --color-tier-epic-2: #8c2bff;
+  --color-tier-rare: #00f2ea;
+  --color-tier-rare-2: #0077ff;
+  --color-tier-uncommon: #00ff66;
+  --color-tier-uncommon-2: #0b8a3e;
+  --color-tier-common: #7b4dff;
+  --color-tier-common-2: #241354;
+  --color-chrome-light: #e7ecff;
+  --color-chrome-dark: #1d2544;
+
   /* type: Anton = festival poster (artist names, page titles, hero numbers);
      Onest = interface (Latin + Romanian + Bulgarian Cyrillic + Hungarian); JetBrains Mono = live numbers only. */
   --font-display: "Anton", "Impact", "Arial Narrow", sans-serif;
@@ -93,6 +107,38 @@
 @keyframes ecg-draw {
   from { stroke-dashoffset: var(--ecg-len, 600); }
   to { stroke-dashoffset: 0; }
+}
+@keyframes wheel-rays {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+@keyframes wheel-shockwave {
+  0% { transform: scale(0.75); opacity: 0.9; }
+  100% { transform: scale(1.42); opacity: 0; }
+}
+@keyframes wheel-bulb-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.28; }
+}
+@keyframes wheel-float {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-4px); }
+}
+@keyframes wheel-shake {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  18% { transform: translate3d(-6px, 3px, 0); }
+  36% { transform: translate3d(6px, -4px, 0); }
+  54% { transform: translate3d(-4px, -2px, 0); }
+  72% { transform: translate3d(4px, 3px, 0); }
+}
+@keyframes wheel-flash {
+  0% { opacity: 0.78; }
+  100% { opacity: 0; }
+}
+@keyframes wheel-spark-rise {
+  0% { transform: translateY(20px) scale(0.4); opacity: 0; }
+  20% { opacity: 0.95; }
+  100% { transform: translateY(-160px) scale(1.1); opacity: 0; }
 }
 
 :root {

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Link, NavLink, Route, Routes, useLocation } from "react-router-dom";
-import { Activity, AlertTriangle, BadgeCheck, CloudRain, Disc3, Menu, Play, Radio, SlidersHorizontal, WifiOff } from "lucide-react";
+import { Activity, AlertTriangle, BadgeCheck, CloudRain, Disc3, Menu, Play, Radio, SlidersHorizontal, Smartphone, WifiOff } from "lucide-react";
 import { formatClock } from "@shared/time";
 import { LINEUP, VENUES, VENUE_IDS } from "@shared/venue";
 import type { VenueId } from "@shared/types";
@@ -32,9 +32,10 @@ import { bootAssistant, changeLang } from "../assist/store";
 import { AssistantButton, AssistantOverlays, ModeBadge, useAssistantHotkey } from "../assist/ui";
 
 /** Manual data mode (MVP): only the screens that run on the organizer's own data. */
-const manualNav = (m: ManualDict["nav"]) => [
+const manualNav = (m: ManualDict["nav"], t: OpsDict["nav"]) => [
   ["/ops", m.live, Radio, m.live],
   ["/ops/simulare", m.simulate, SlidersHorizontal, m.simulate],
+  ["/ops/roata", t.wheel, Disc3, t.wheelTitle],
   ["/ops/raport", m.partners, BadgeCheck, m.partners],
 ] as const;
 const navFor = (t: OpsDict["nav"], m: ManualDict["nav"]) => [
@@ -98,7 +99,7 @@ function OpsShellContent({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
   const M = useMT();
   const w = pulse.world ?? createMockWorld();
   const manualOn = !!w.manual?.on;
-  const nav = manualOn ? manualNav(M.nav) : navFor(T.nav, M.nav);
+  const nav = manualOn ? manualNav(M.nav, T.nav) : navFor(T.nav, M.nav);
   const [floating, setFloating] = useState(false);
   const location = useLocation();
   const [now, setNow] = useState(Date.now());
@@ -160,9 +161,15 @@ function OpsShellContent({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
             );
           })}
         </nav>
-        {!manualOn && <button onClick={() => setFloating((v) => !v)} title={T.shell.demoKey} aria-label={T.shell.openDemo} className={cx("mt-auto rounded-lg border p-2 transition-colors", floating ? "border-neon/60 bg-neon/10 text-neon" : "border-line text-muted hover:text-ink")}>
-          <Menu size={17} />
-        </button>}
+        <div className="mt-auto flex w-full flex-col items-center gap-2 px-2">
+          <Link to="/p" title={lang === "ro" ? "Meniu participanți" : "Participants menu"} className="flex w-full flex-col items-center justify-center gap-1 rounded-xl border border-line py-2 text-muted transition-colors hover:border-line-strong hover:text-ink">
+            <Smartphone size={16} />
+            <span className="text-[9.5px] font-semibold leading-none">{lang === "ro" ? "Participanți" : "Participants"}</span>
+          </Link>
+          {!manualOn && <button onClick={() => setFloating((v) => !v)} title={T.shell.demoKey} aria-label={T.shell.openDemo} className={cx("rounded-lg border p-2 transition-colors", floating ? "border-neon/60 bg-neon/10 text-neon" : "border-line text-muted hover:text-ink")}>
+            <Menu size={17} />
+          </button>}
+        </div>
       </aside>
 
       {/* top bar */}

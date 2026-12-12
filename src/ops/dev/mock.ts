@@ -1,16 +1,19 @@
-﻿import { useEffect, useState } from "react";
-import type { AbRun, DemoAction, IncidentCluster, PlanBResult, PostEventReport, RedirectPreview, WorldSnapshot } from "@shared/types";
+﻿import { useEffect, useRef, useState } from "react";
+import type { AbRun, CodeLookupResult, CodeRedeemResult, DemoAction, IncidentCluster, IssuedCode, PlanBResult, PostEventReport, RedirectPreview, WheelConfig, WorldSnapshot } from "@shared/types";
 import type { VenueId } from "@shared/types";
 import { DEMO_START_T, FACILITIES, LINEUP, VENUE_ID, setVenue } from "@shared/venue";
+import { generateWheelToken, normalizeCodeLength, normalizeCodeToken, sanitizeCodePrefix } from "@shared/engine/wheel";
+import type { OpsPulse } from "@/lib/useOpsPulse";
 
 const l = (ro: string, en = ro) => ({ ro, en, bg: ro, hu: ro });
-const wheel = {
+const wheel: WheelConfig = {
   prizes: [
     ["fast_lane", "Fast Lane 1 zi", 4, 60, 5, 15, 3], ["nibiru", "Intrare gratuită NIBIRU", 3, 40, 15, 10, 2],
     ["disc5", "Reducere 5% ediția viitoare", 1, 100, 20, 5, 1], ["drink", "Băutură partener −50%", 20, 400, 3, 120, 34],
     ["stickers", "Sticker pack Pulse", 30, 1000, 1, 300, 68], ["badge", "Badge digital „Legendă”", 42, 999999, 0, 999999, 150],
   ].map(([id, name, weight, stock, unitCostLei, dailyCap, wonToday]) => ({ id: String(id), name: l(String(name)), weight: Number(weight), stock: Number(stock), unitCostLei: Number(unitCostLei), dailyCap: Number(dailyCap), wonToday: Number(wonToday), isFallback: id === "badge", partner: id === "nibiru" ? "NIBIRU" : undefined })),
   dailyBudgetLei: 600, spentTodayLei: 284, spinsPerDayCap: 2, thresholds: [5, 10] as [number, number], enabled: true,
+  codePrefix: "PLS", codeLength: 4, maxCodesTotal: 0, codeGenerationEnabled: true,
 };
 const planB: PlanBResult = {
   id: "pb-demo", scenario: { kind: "artist_delay", slotId: "m4", delayMin: 20 }, createdAt: 0,
@@ -36,12 +39,14 @@ export const createMockWorld = (): WorldSnapshot => ({
   facilities: FACILITIES.map((f, i) => { const waitMin = [4, 6, 8, 3, 7, 19, 3, 9, 12, 5, 8, 4, 10][i] ?? 4; return { id: f.id, queue: Math.round(waitMin * f.servers * f.serviceRatePerServer), waitMin, trend: i === 5 ? "up" : i % 3 ? "flat" : "down", confidence: f.hasPassiveSensor ? .91 : .82, status: waitMin > 15 ? "critical" : waitMin >= 5 ? "busy" : "ok", staffBoost: 0 } as const; }),
   clusters: [],
   recentFeed: ["14 persoane au confirmat coada la WC Berărie", "Senzorii estimează 19 min la WC Berărie", "Valul Swae Lee s-a încheiat · întrebări trimise"].map((text, i) => ({ id: `feed-${i}`, at: 124 - i, type: "report" as const, text })),
-  lineup: LINEUP, nextWave: { slotId: "m2", artist: LINEUP.find(s => s.id === "m2")?.artist ?? "", stageId: "main", inMin: 4 }, stats: { activeDevices: 1284, humanDevices: 12, reportsPerMin: 38, validatedPct: 91, questionsSentTonight: 218, medianResolveMin: 6, loopsClosed: 17 }, wheel, planB, ab,
+  lineup: LINEUP, nextWave: { slotId: "m2", artist: LINEUP.find(s => s.id === "m2")?.artist ?? "", stageId: "main", inMin: 4 }, stats: { activeDevices: 1284, humanDevices: 12, reportsPerMin: 38, validatedPct: 91, questionsSentTonight: 218, medianResolveMin: 6, loopsClosed: 17 }, wheel, wheelCodes: [], planB, ab,
 });
 
 export const demoReport = report;
-export function useMockOpsPulse() {
+export function useMockOpsPulse(): OpsPulse {
   const [world, setWorld] = useState<WorldSnapshot>(createMockWorld);
+  const worldRef = useRef(world);
+  worldRef.current = world;
   const [history, setHistory] = useState<{ t: number; waits: Record<string, number> }[]>(() => Array.from({ length: 30 }, (_, i) => ({ t: DEMO_START_T - 30 + i, waits: Object.fromEntries(FACILITIES.map((f, j) => [f.id, 4 + (j * 3 + i) % 18])) })));
   useEffect(() => {
     let ticks = 0;
@@ -71,7 +76,82 @@ export function useMockOpsPulse() {
     if (a.type === "fire_question") return { ...w, stats: { ...w.stats, questionsSentTonight: w.stats.questionsSentTonight + w.stats.humanDevices }, recentFeed: [{ id: `question-${Date.now()}`, at: w.clock.t, type: "question", text: "Întrebare trimisă celor 12 jurați · WC Berărie" }, ...w.recentFeed] };
     return w;
   });
-  const updateWheel = (p: Partial<{ dailyBudgetLei: number; spinsPerDayCap: number; enabled: boolean; prizes: { id: string; weight: number; stock: number; unitCostLei: number; dailyCap: number }[] }>) => setWorld(w => ({ ...w, wheel: { ...w.wheel, ...p, prizes: p.prizes ? w.wheel.prizes.map(prize => ({ ...prize, ...p.prizes!.find(x => x.id === prize.id) })) : w.wheel.prizes } }));
+  const updateWheel: OpsPulse["updateWheel"] = (p) => setWorld((w) => {
+    const { prizes, codePrefix, codeLength, ...settings } = p;
+    return {
+      ...w,
+      wheel: {
+        ...w.wheel,
+        ...settings,
+        ...(codePrefix !== undefined ? { codePrefix: sanitizeCodePrefix(codePrefix) } : {}),
+        ...(codeLength !== undefined ? { codeLength: normalizeCodeLength(codeLength) } : {}),
+        prizes: prizes ? w.wheel.prizes.map(prize => ({ ...prize, ...prizes.find(x => x.id === prize.id) })) : w.wheel.prizes,
+      },
+    };
+  });
+  const findCode = (codes: IssuedCode[], raw: string) => {
+    const norm = normalizeCodeToken(raw);
+    return norm ? codes.find(c => normalizeCodeToken(c.token) === norm) : undefined;
+  };
+  const lookupCode: OpsPulse["lookupCode"] = async (token): Promise<CodeLookupResult> => {
+    const hit = findCode(worldRef.current.wheelCodes ?? [], token);
+    if (!hit) return { status: "invalid" };
+    if (hit.revoked) return { status: "revoked", code: hit };
+    if (hit.redeemedAt !== undefined) return { status: "redeemed", code: hit };
+    return { status: "valid", code: hit };
+  };
+  const redeemCode: OpsPulse["redeemCode"] = async (token): Promise<CodeRedeemResult> => {
+    const cur = worldRef.current;
+    const hit = findCode(cur.wheelCodes ?? [], token);
+    if (!hit) return { ok: false, status: "invalid" };
+    if (hit.revoked) return { ok: false, status: "revoked", code: hit };
+    if (hit.redeemedAt !== undefined) return { ok: false, status: "already_redeemed", code: hit };
+    const updated: IssuedCode = { ...hit, redeemedAt: cur.clock.t };
+    setWorld(w => ({ ...w, wheelCodes: (w.wheelCodes ?? []).map(c => c.token === hit.token ? updated : c) }));
+    return { ok: true, status: "redeemed_now", code: updated };
+  };
+  const revokeCode: OpsPulse["revokeCode"] = async (token) => {
+    const cur = worldRef.current;
+    const hit = findCode(cur.wheelCodes ?? [], token);
+    if (!hit || hit.revoked || hit.redeemedAt !== undefined) return { ok: false, code: hit };
+    const updated: IssuedCode = { ...hit, revoked: true };
+    setWorld(w => {
+      const prize = w.wheel.prizes.find(p => p.id === hit.prizeId);
+      const restore = prize && !prize.isFallback;
+      return {
+        ...w,
+        wheelCodes: (w.wheelCodes ?? []).map(c => c.token === hit.token ? updated : c),
+        wheel: {
+          ...w.wheel,
+          spentTodayLei: restore ? Math.max(0, w.wheel.spentTodayLei - prize.unitCostLei) : w.wheel.spentTodayLei,
+          prizes: w.wheel.prizes.map(p => p.id !== hit.prizeId ? p : { ...p, wonToday: Math.max(0, p.wonToday - 1), stock: p.isFallback ? p.stock : p.stock + 1 }),
+        },
+      };
+    });
+    return { ok: true, code: updated };
+  };
+  const issueCode: OpsPulse["issueCode"] = async (prizeId) => {
+    const cur = worldRef.current;
+    if (cur.wheel.codeGenerationEnabled === false) return { ok: false, reason: "codes_paused" };
+    const codes = cur.wheelCodes ?? [];
+    const activeCount = codes.filter(c => !c.revoked).length;
+    if ((cur.wheel.maxCodesTotal ?? 0) > 0 && activeCount >= cur.wheel.maxCodesTotal!) return { ok: false, reason: "codes_exhausted" };
+    const prize = cur.wheel.prizes.find(p => p.id === prizeId);
+    if (!prize) return { ok: false, reason: "unknown_prize" };
+    if (!prize.isFallback && prize.stock <= 0) return { ok: false, reason: "out_of_stock" };
+    const token = generateWheelToken(cur.wheel, Math.random, new Set(codes.map(c => c.token)));
+    const issued: IssuedCode = { token, prizeId: prize.id, prizeName: prize.name, source: "manual", issuedAt: cur.clock.t };
+    setWorld(w => ({
+      ...w,
+      wheelCodes: [issued, ...(w.wheelCodes ?? [])].slice(0, 500),
+      wheel: {
+        ...w.wheel,
+        spentTodayLei: w.wheel.spentTodayLei + (prize.isFallback ? 0 : prize.unitCostLei),
+        prizes: w.wheel.prizes.map(p => p.id !== prize.id ? p : { ...p, wonToday: p.wonToday + 1, stock: p.isFallback ? p.stock : Math.max(0, p.stock - 1) }),
+      },
+    }));
+    return { ok: true, code: issued };
+  };
   return {
     ready: true, feed: world.feed, connected: world.feed === "live", world, history, publicUrl: window.location.origin, aiEnabled: true,
     aiModel: undefined as string | undefined,
@@ -83,7 +163,7 @@ export function useMockOpsPulse() {
     togglePlanBComp: (id: string, enabled: boolean) => setWorld(w => { const compensations = w.planB!.compensations.map(c => c.id === id ? { ...c, enabled } : c); return { ...w, planB: { ...w.planB!, compensations, totalCostLei: compensations.filter(c => c.enabled).reduce((sum, c) => sum + c.totalLei, 0) } }; }),
     approvePlanBMessage: (index: number) => setWorld(w => ({ ...w, planB: { ...w.planB!, messages: w.planB!.messages.map((m, i) => i === index ? { ...m, approved: true } : m) } })),
     sendPlanB: () => setWorld(w => ({ ...w, planB: { ...w.planB!, status: "sent" }, recentFeed: [{ id: `planb-${Date.now()}`, at: w.clock.t, type: "planb", text: "Plan B trimis · notificările au fost expediate" }, ...w.recentFeed] })),
-    updateWheel, runAb: (_kind: "toilet" | "bar" | "gate") => {}, demo, setVenue: (id: VenueId) => { if (setVenue(id)) setWorld(createMockWorld()); }, report: async () => report,
+    updateWheel, lookupCode, redeemCode, revokeCode, issueCode, runAb: (_kind: "toilet" | "bar" | "gate") => {}, demo, setVenue: (id: VenueId) => { if (setVenue(id)) setWorld(createMockWorld()); }, report: async () => report,
     manual: { add: async () => ({ ok: false, error: "offline" }), remove: () => {}, reset: () => {}, event: async (): Promise<{ ok: boolean; count?: number; groupId?: string; error?: string }> => ({ ok: false, error: "offline" }), setMode: () => {}, importData: async (): Promise<{ ok: boolean; count?: number }> => ({ ok: false }) },
   };
 }

@@ -1,7 +1,8 @@
 import { useEffect } from "react";
-import type { DemoAction, FacilityKind, PlanBScenario, PostEventReport, WheelConfig, Prize, RedirectPreview, VenueId, WorldSnapshot } from "../../shared/types";
+import type { CodeLookupResult, CodeRedeemResult, DemoAction, FacilityKind, IssuedCode, PlanBScenario, PostEventReport, WheelConfig, Prize, RedirectPreview, VenueId, WorldSnapshot } from "../../shared/types";
 import { VENUE_ID, setVenue as setVenueLocal } from "../../shared/venue";
 import { createWorld } from "../../shared/engine";
+import { sanitizeCodePrefix } from "../../shared/engine/wheel";
 import type { EventKind, EventSize, ManualEntry } from "../../shared/engine/manual";
 import type { World } from "../../shared/engine";
 import { getSocket } from "./socket";
@@ -19,7 +20,11 @@ export interface OpsPulse {
   /** Organizer tool: send the redirect to consenting phones. */
   sendRedirect(facilityId: string): Promise<{ ok: boolean; phones: number }>;
   runPlanB(s: PlanBScenario): void; togglePlanBComp(id: string, enabled: boolean): void; approvePlanBMessage(index: number): void; sendPlanB(): void;
-  updateWheel(p: Partial<Pick<WheelConfig, "dailyBudgetLei" | "spinsPerDayCap" | "enabled">> & { prizes?: Pick<Prize, "id" | "weight" | "stock" | "unitCostLei" | "dailyCap">[] }): void;
+  updateWheel(p: Partial<Pick<WheelConfig, "dailyBudgetLei" | "spinsPerDayCap" | "enabled" | "thresholds" | "codePrefix" | "codeLength" | "maxCodesTotal" | "codeGenerationEnabled">> & { prizes?: Pick<Prize, "id" | "weight" | "stock" | "unitCostLei" | "dailyCap">[] }): void;
+  lookupCode(token: string): Promise<CodeLookupResult>;
+  redeemCode(token: string): Promise<CodeRedeemResult>;
+  revokeCode(token: string): Promise<{ ok: boolean; code?: IssuedCode }>;
+  issueCode(prizeId: string): Promise<{ ok: true; code: IssuedCode } | { ok: false; reason: string }>;
   runAb(kind: FacilityKind): void; demo(a: DemoAction): void; setVenue(id: VenueId): void; report(): Promise<PostEventReport>;
   /** Manual data mode (MVP). All of these need the server; offline they do nothing. */
   manual: {
@@ -80,6 +85,16 @@ export function useOpsPulse(): OpsPulse {
       if (!sim) return;
       if (event === "ops:demo") sim.demo(p as DemoAction);
       else if (event === "ops:ab:run") sim.ab = undefined;
+      else if (event === "ops:wheel:update" && p && typeof p === "object") {
+        const update = p as Partial<Pick<WheelConfig, "dailyBudgetLei" | "spinsPerDayCap" | "enabled" | "thresholds" | "codePrefix" | "codeLength" | "maxCodesTotal" | "codeGenerationEnabled">> & { prizes?: Pick<Prize, "id" | "weight" | "stock" | "unitCostLei" | "dailyCap">[] };
+        const { prizes, codePrefix, ...settings } = update;
+        Object.assign(sim.wheel, settings);
+        if (codePrefix !== undefined) sim.wheel.codePrefix = sanitizeCodePrefix(codePrefix);
+        for (const prize of prizes ?? []) {
+          const old = sim.wheel.prizes.find((x) => x.id === prize.id);
+          if (old) Object.assign(old, prize);
+        }
+      }
       refresh(); return;
     }
     if (p === undefined) raw(event); else raw(event, p);
@@ -99,6 +114,19 @@ export function useOpsPulse(): OpsPulse {
     approvePlanBMessage: messageIndex => emit("ops:planb:approve", { messageIndex }),
     sendPlanB: () => emit("ops:planb:send"),
     updateWheel: p => emit("ops:wheel:update", p),
+    lookupCode: async token => isSim() ? sim?.lookupCode(token) ?? { status: "invalid" } : ack<CodeLookupResult>("ops:wheel:lookup", { token }, { status: "invalid" }),
+    redeemCode: async token => {
+      if (isSim()) { const r = sim?.redeemCode(token) ?? { ok: false, status: "invalid" as const }; refresh(); return r; }
+      return ack<CodeRedeemResult>("ops:wheel:redeem", { token }, { ok: false, status: "invalid" });
+    },
+    revokeCode: async token => {
+      if (isSim()) { const r = sim?.revokeCode(token) ?? { ok: false }; refresh(); return r; }
+      return ack<{ ok: boolean; code?: IssuedCode }>("ops:wheel:revoke", { token }, { ok: false });
+    },
+    issueCode: async prizeId => {
+      if (isSim()) { const r = sim?.issueManualCode(prizeId) ?? { ok: false as const, reason: "offline" }; refresh(); return r; }
+      return ack<{ ok: true; code: IssuedCode } | { ok: false; reason: string }>("ops:wheel:issue", { prizeId }, { ok: false, reason: "offline" });
+    },
     runAb: kind => emit("ops:ab:run", { kind }),
     demo: a => emit("ops:demo", a),
     setVenue: (id: VenueId) => {

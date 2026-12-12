@@ -21,6 +21,7 @@ import type { PublicPulse } from "@/lib/usePublicPulse";
 import { getDeviceId, getStoredProfile } from "@/lib/device";
 import { enablePush } from "@/lib/push";
 import type { PlaceReading } from "@shared/engine/manual";
+import { wheelProgress } from "@shared/engine/wheel";
 import { rangeText, waitText } from "@/ui/map/crowd";
 
 const levels: QueueLevel[] = ["S", "M", "L"];
@@ -56,7 +57,10 @@ function PhoneApp({pulse}:{pulse:PublicPulse}) {
   const [selected, setSelected] = useState<string | null>(null);
   const [sheet, setSheet] = useState<"odds" | "data" | "language" | "location" | null>(null);
   const [cooldowns, setCooldowns] = useState<Record<string, number>>({});
-  const [toast, setToast] = useState("");
+  const cooldownsRef = useRef<Record<string, number>>({});
+  const pendingReportsRef = useRef(0);
+  const [toast, setToast] = useState<{ text: string; wheelCta?: boolean } | null>(null);
+  const toastTimer = useRef<number | undefined>(undefined);
   const [hereId, setHereId] = useState<string | null>(null);
   const [popup, setPopup] = useState<PublicPulse["recommendations"][number] | null>(null);
   const seenPopups = useRef(new Set<string>());
@@ -64,11 +68,18 @@ function PhoneApp({pulse}:{pulse:PublicPulse}) {
   const previewing = !!pulse.liveVenueId && pulse.venueId !== pulse.liveVenueId;
   useEffect(() => { setSelected(null); }, [pulse.venueId]);
 
+  const flash = (text: string, ms = 2600, wheelCta = false) => {
+    window.clearTimeout(toastTimer.current);
+    setToast({ text, wheelCta });
+    toastTimer.current = window.setTimeout(() => setToast(null), ms);
+  };
+  useEffect(() => () => window.clearTimeout(toastTimer.current), []);
+
   useEffect(() => { if (pulse.state?.me.lang && pulse.state.me.lang !== lang) setLang(pulse.state.me.lang); }, [pulse.state?.me.lang]);
   useEffect(() => { if (pulse.onboarded) setStep(3); }, [pulse.onboarded]);
   useEffect(() => { if (pulse.onboarded) void enablePush(lang); }, [pulse.onboarded, lang]);
   useEffect(() => {
-    if (previousOutbox.current > 0 && pulse.outboxCount === 0 && pulse.connected) { setToast(t(lang,"synced")); window.setTimeout(() => setToast(""), 2200); }
+    if (previousOutbox.current > 0 && pulse.outboxCount === 0 && pulse.connected) flash(t(lang, "synced"), 2200);
     previousOutbox.current = pulse.outboxCount;
   }, [pulse.outboxCount, pulse.connected, lang]);
   useEffect(() => { if (pulse.lastAck) setAckCount(pulse.lastAck.confirmations); }, [pulse.lastAck]);
@@ -94,13 +105,17 @@ function PhoneApp({pulse}:{pulse:PublicPulse}) {
   }, [pulse]);
   useEffect(() => {
     if (!pulse.closures.length) return;
-    const c = pulse.closures[0]; setToast(c.text[lang]);
+    const c = pulse.closures[0]; flash(c.text[lang], 6000);
     if (navigator.vibrate) navigator.vibrate([20, 35, 20]);
-    const timer = window.setTimeout(() => setToast(""), 6000);
-    return () => clearTimeout(timer);
   }, [pulse.closures, lang]);
   useEffect(() => {
-    const timer = window.setInterval(() => setCooldowns((current) => Object.fromEntries(Object.entries(current).filter(([, until]) => until > Date.now()))), 1000);
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      for (const [k, until] of Object.entries(cooldownsRef.current)) {
+        if (until <= now) delete cooldownsRef.current[k];
+      }
+      setCooldowns((current) => Object.fromEntries(Object.entries(current).filter(([, until]) => until > now)));
+    }, 1000);
     return () => clearInterval(timer);
   }, []);
 
@@ -115,6 +130,22 @@ function PhoneApp({pulse}:{pulse:PublicPulse}) {
   const sortedFacilities = useMemo(() => [...FACILITIES].sort((a, b) => manual ? ((manual.places[b.id]?.wait?.mid ?? -1) - (manual.places[a.id]?.wait?.mid ?? -1)) : (state?.facilities.find((f) => f.id === b.id)?.waitMin ?? 0) - (state?.facilities.find((f) => f.id === a.id)?.waitMin ?? 0)), [state?.facilities, manual]);
   const reports = me?.validatedReports ?? 0;
   const spins = me?.spinsAvailable ?? 0;
+  const wheelMeta = state?.wheelMeta ?? { enabled: true, thresholds: [5, 10] as [number, number], spinsPerDayCap: 2 };
+  const codesPaused = wheelMeta.codeGenerationEnabled === false;
+  const maxCodesTotal = wheelMeta.maxCodesTotal ?? 0;
+  const codesRemaining = wheelMeta.codesRemaining ?? null;
+  const codesExhausted = maxCodesTotal > 0 && codesRemaining === 0;
+  const canSpinCode = wheelMeta.enabled && !codesPaused && !codesExhausted;
+  const progress = wheelProgress(reports, me?.spinsUsedToday ?? 0, spins, wheelMeta);
+  useEffect(() => { pendingReportsRef.current = 0; }, [reports]);
+  const prevSpins = useRef(spins);
+  useEffect(() => {
+    if (step === 3 && spins > prevSpins.current) {
+      flash(t(lang, "spinUnlockedToast"), 3600, true);
+      if (navigator.vibrate) navigator.vibrate([25, 40, 25]);
+    }
+    prevSpins.current = spins;
+  }, [spins, step, lang]);
   const next = state?.nextWave;
   const nextSlot = state?.lineup.find((s) => s.id === next?.slotId);
 
@@ -134,12 +165,22 @@ function PhoneApp({pulse}:{pulse:PublicPulse}) {
     window.setTimeout(() => { setOverlay(false); setAnswered(false); pulse.dismissQuestion(); }, 1600);
   };
   const quickReport = (facilityId: string, level: QueueLevel) => {
-    if (cooldowns[facilityId] && cooldowns[facilityId] > Date.now()) return;
+    const now = Date.now();
+    if ((cooldownsRef.current[facilityId] ?? 0) > now) return;
+    cooldownsRef.current[facilityId] = now + 180000;
     pulse.report(facilityId, level);
-    setCooldowns((current) => ({ ...current, [facilityId]: Date.now() + 180000 }));
-    setToast(t(lang, "thanks")); window.setTimeout(() => setToast(""), 1800);
+    setCooldowns((current) => ({ ...current, [facilityId]: now + 180000 }));
+    const prevProg = wheelProgress(reports + pendingReportsRef.current, me?.spinsUsedToday ?? 0, spins, wheelMeta);
+    pendingReportsRef.current += 1;
+    const nextProg = wheelProgress(reports + pendingReportsRef.current, me?.spinsUsedToday ?? 0, spins, wheelMeta);
+    if (!prevProg.capReached && !prevProg.allEarned && prevProg.remaining === 1) {
+      flash(t(lang, "spinUnlockedToast"), 3400, true);
+    } else if (!prevProg.capReached && !prevProg.allEarned && prevProg.remaining > 1) {
+      flash(t(lang, "spinProgressToast", { current: nextProg.current, target: nextProg.target, remaining: nextProg.remaining }), 2400);
+    } else {
+      flash(t(lang, "thanks"), 1800);
+    }
   };
-  const flash = (text: string, ms = 2600) => { setToast(text); window.setTimeout(() => setToast(""), ms); };
   const setLocation = (on: boolean) => { pulse.updateProfile({ consentLocation: on }); setSheet(null); flash(t(lang, on ? "locStarted" : "locStopped")); };
   const consentStep = () => { if (step === 2) void startApp(); else setStep(step + 1); };
 
@@ -152,27 +193,30 @@ function PhoneApp({pulse}:{pulse:PublicPulse}) {
   return <div className="relative min-h-dvh overflow-x-clip bg-bg pb-[calc(20px+env(safe-area-inset-bottom))] text-ink">
     <div className="night-haze" aria-hidden/>
     {onWheel ? <div className="relative z-[1]"><div className="px-4 pt-[max(8px,env(safe-area-inset-top))] text-center text-[11px] font-medium text-muted">{t(lang,"strip")}</div><Wheel lang={lang} pulse={pulse} onOdds={() => setSheet("odds")}/></div> : <>
-      <TopBar lang={lang} reputation={langCopy.reputation[reputationIndex]} onLanguage={()=>setSheet("language")}/>
+      <TopBar lang={lang} reputation={langCopy.reputation[reputationIndex]} spins={spins} progress={progress} wheelActive={canSpinCode} onLanguage={()=>setSheet("language")}/>
       <Hero lang={lang} next={next} lineup={state?.lineup ?? LINEUP} clockT={state?.clock.t}/>
       <div className="relative z-[2] mx-auto -mt-6 w-full max-w-6xl px-4 lg:-mt-10 lg:px-8">
         {statusLine && <div className="mb-3">{statusLine}</div>}
         {/* Phone: reward, map, queues, inbox in one column. Desktop: everything left, the map sticky on the right. */}
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] lg:gap-x-8">
-          <div className="min-w-0 lg:col-start-1">{manual ? <ManualIntro lang={lang} hereName={hereId ? FACILITIES.find(f=>f.id===hereId)?.name[lang] : undefined} onStop={()=>setHere(null)}/> : <RewardStrip lang={lang} spins={spins} reports={reports}/>}</div>
+          <div className="min-w-0 space-y-3 lg:col-start-1">
+            <RewardStrip lang={lang} spins={spins} progress={progress} enabled={wheelMeta.enabled} codesPaused={codesPaused} codesExhausted={codesExhausted} codesRemaining={codesRemaining} maxCodesTotal={maxCodesTotal} prizesCount={me?.prizes.length ?? 0}/>
+            {manual && hereId && <ManualIntro lang={lang} hereName={FACILITIES.find(f=>f.id===hereId)?.name[lang]} onStop={()=>setHere(null)}/>}
+          </div>
           <section className="panel min-w-0 overflow-hidden rounded-2xl border border-line lg:sticky lg:top-20 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:self-start">
             <div className="flex items-center justify-between px-4 pt-4"><h2 className="text-[17px] font-semibold">{t(lang,"map")}</h2>{previewing ? <span className="text-[11px] font-medium text-info">{t(lang,"preview")}</span> : <span className="flex items-center gap-1.5 text-[11px] font-medium text-neon"><i className="h-1.5 w-1.5 animate-live rounded-full bg-neon"/>live</span>}</div>
             <VenueSwitch pulse={pulse} lang={lang}/>
-            {state ? <VenueMap state={state} lang={lang} selected={selected} onClose={()=>setSelected(null)} hereId={hereId} onHere={setHere}/> : <ECG/>}
+            {state ? <VenueMap state={state} lang={lang} selected={selected} onClose={()=>setSelected(null)} hereId={hereId} onHere={setHere} onReport={quickReport} cooldowns={cooldowns}/> : <ECG/>}
           </section>
           <div className="flex min-w-0 flex-col gap-5 lg:col-start-1">
             {!manual && <LocationCard lang={lang} location={state?.location} sharing={!!me?.consentLocation} demo={!previewing} onToggle={() => me?.consentLocation ? setLocation(false) : setSheet("location")} onExplain={() => setSheet("location")}/>}
             <section aria-labelledby="queues-title" className="flex flex-col gap-2">
               <div className="flex items-baseline justify-between px-0.5"><h2 id="queues-title" className="text-[17px] font-semibold">{t(lang,"queues")}</h2>{previewing ? <span className="text-[11px] font-medium text-info">{t(lang,"preview")}</span> : <span className="flex items-center gap-1.5 text-[11px] font-medium text-neon"><i className="h-1.5 w-1.5 animate-live rounded-full bg-neon"/>live</span>}</div>
-              {manual ? <ManualQueues lang={lang} places={manual.places} onPick={pickFacility} order={sortedFacilities.map(f=>f.id)}/> : <>{sortedFacilities.slice(0,5).map((facility) => {
+              {manual ? <ManualQueues lang={lang} places={manual.places} onPick={pickFacility} order={sortedFacilities.map(f=>f.id)} cooldowns={cooldowns} onReport={quickReport}/> : <>{sortedFacilities.slice(0,5).map((facility) => {
                 const fs = state?.facilities.find((f)=>f.id===facility.id);
                 return <QueueRow key={facility.id} lang={lang} name={facility.name[lang]} landmark={facility.landmark[lang]} wait={fs?.waitMin??0} disabled={(cooldowns[facility.id]??0)>Date.now()} onPick={()=>pickFacility(facility.id)} onReport={(level)=>quickReport(facility.id,level)}/>;
               })}
-              {sortedFacilities.length>5&&<MoreQueues lang={lang} count={sortedFacilities.length}>{sortedFacilities.slice(5).map(f=>{const wait=state?.facilities.find(x=>x.id===f.id)?.waitMin??0;const lv=levelOf(wait);return <button key={f.id} onClick={()=>pickFacility(f.id)} className="flex w-full items-center gap-3 rounded-lg bg-surface-2/70 p-3 text-left text-xs transition-colors hover:bg-surface-3"><i className="h-8 w-1 shrink-0 rounded-full" style={{background:levelColor[lv]}}/><span className="min-w-0 flex-1"><b className="block truncate text-[13px]">{f.name[lang]}</b><span className="mt-0.5 block truncate text-muted">{f.landmark[lang]}</span></span><span className="shrink-0 font-mono text-[12px] font-semibold">{wait<1?t(lang,"free"): `~${Math.round(wait)} min`}</span></button>})}</MoreQueues>}</>}
+              {sortedFacilities.length>5&&<MoreQueues lang={lang} count={sortedFacilities.length}>{sortedFacilities.slice(5).map(f=>{const wait=state?.facilities.find(x=>x.id===f.id)?.waitMin??0;const lv=levelOf(wait);return <CompactQueueRow key={f.id} lang={lang} name={f.name[lang]} subtitle={f.landmark[lang]} stripeColor={levelColor[lv]} readout={wait<1?t(lang,"free"):`~${Math.round(wait)} min`} disabled={(cooldowns[f.id]??0)>Date.now()} onPick={()=>pickFacility(f.id)} onReport={(level)=>quickReport(f.id,level)}/>;})}</MoreQueues>}</>}
             </section>
             <section className="space-y-2.5"><h2 className="px-0.5 text-[17px] font-semibold">{t(lang,"inbox")}</h2>
               <AnimatePresence initial={false}>
@@ -184,7 +228,7 @@ function PhoneApp({pulse}:{pulse:PublicPulse}) {
             </section>
           </div>
         </div>
-        <footer className="mt-8 flex flex-col items-center gap-1 pb-5 text-xs text-muted">{!manual&&<button onClick={()=>setSheet("odds")} className="min-h-11 px-3 underline decoration-line-strong underline-offset-4 hover:text-ink">{t(lang,"odds")}</button>}<button onClick={()=>setSheet("data")} className="min-h-11 px-3 underline decoration-line-strong underline-offset-4 hover:text-ink">{t(lang,"myData")}</button></footer>
+        <footer className="mt-8 flex flex-col items-center gap-1 pb-5 text-xs text-muted"><button onClick={()=>setSheet("odds")} className="min-h-11 px-3 underline decoration-line-strong underline-offset-4 hover:text-ink">{t(lang,"odds")}</button><button onClick={()=>setSheet("data")} className="min-h-11 px-3 underline decoration-line-strong underline-offset-4 hover:text-ink">{t(lang,"myData")}</button></footer>
       </div>
     </>}
     {createPortal(<AnimatePresence>{overlay && pulse.question && <motion.div key={pulse.question.id} data-testid="lockscreen" data-question-id={pulse.question.id} className="fixed inset-0 z-50 flex min-h-dvh flex-col overflow-y-auto bg-gradient-to-b from-navy via-bg to-bg-deep px-5 pb-[max(24px,env(safe-area-inset-bottom))] pt-[max(12px,env(safe-area-inset-top))]" initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}}>
@@ -198,7 +242,7 @@ function PhoneApp({pulse}:{pulse:PublicPulse}) {
       </motion.article>
     </motion.div>}</AnimatePresence>, document.body)}
     <AnimatePresence>{sheet&&<Sheet key="sheet" title={sheet==="language"?t(lang,"language"):sheet==="odds"?t(lang,"odds"):sheet==="location"?(me?.consentLocation?t(lang,"locWhat"):t(lang,"locPromptTitle")):t(lang,"myData")} closeLabel={t(lang,"close")} onClose={()=>setSheet(null)}>
-      {sheet==="location"?<LocationPrompt lang={lang} sharing={!!me?.consentLocation} onAllow={()=>setLocation(true)} onStop={()=>setLocation(false)} onClose={()=>setSheet(null)}/>:sheet==="language"?<div className="grid grid-cols-2 gap-2">{(Object.entries(langNames) as [Lang,string][]).map(([id,name])=><button key={id} onClick={()=>{setLang(id);pulse.updateProfile({lang:id});setSheet(null);}} className={`min-h-12 rounded-xl border px-3 text-left transition-colors ${lang===id?"border-neon bg-neon/10 text-neon":"border-line bg-surface-2 hover:border-line-strong"}`}>{name}<span className="ml-2 text-[11px] text-muted">{id}</span></button>)}</div>:sheet==="odds"?<><p className="mb-4 text-sm text-ink-2">{t(lang,"everySpin")}</p>{(state?.wheelOdds??[]).map(p=><div key={p.prizeId} className="flex items-center justify-between gap-3 border-b border-line py-3 text-sm"><span>{p.name[lang]}</span><span className="flex items-center gap-2"><span className="h-1 w-16 overflow-hidden rounded-full bg-surface-3"><i className="block h-full rounded-full bg-stage" style={{width:`${Math.min(100,p.pct*2)}%`}}/></span><span className="w-14 text-right font-mono text-muted">{p.pct.toFixed(2)}%</span></span></div>)}<p className="mt-3 text-xs text-muted">Odds reflect currently available prizes.</p></>:<><div className="rounded-xl border border-line bg-surface-2 p-4"><p className="text-[11px] font-semibold text-muted">{t(lang,"pseudonym")}</p><p className="mt-1 break-all font-mono text-sm">{me?.deviceId}</p><p className="mt-4 text-sm">{t(lang,"opsConsent")}: {me?.consentOps?"✓":"—"}</p><p className="mt-1 text-sm">{t(lang,"marketing")}: {me?.consentMarketing?"✓":"—"}</p><p className="mt-1 text-sm">{t(lang,"locData")}: {me?.consentLocation?`✓ ${ZONES.find(z=>z.id===state?.location?.zoneId)?.name[lang]??""}`:"—"}</p></div>{me?.consentLocation&&<button className="mt-3 min-h-12 w-full rounded-xl border border-line-strong text-ink-2 transition-colors hover:text-ink" onClick={()=>setLocation(false)}>{t(lang,"locStop")}</button>}<button className="mt-4 min-h-12 w-full rounded-xl border border-crit text-crit transition-colors hover:bg-crit/10" onClick={()=>{pulse.updateProfile({consentLocation:false});["pulse.deviceId","pulse.profile","pulse.closures","pulse.outbox","pulse.lang"].forEach(key=>localStorage.removeItem(key));window.location.reload();}}>{t(lang,"delete")}</button></>}
+      {sheet==="location"?<LocationPrompt lang={lang} sharing={!!me?.consentLocation} onAllow={()=>setLocation(true)} onStop={()=>setLocation(false)} onClose={()=>setSheet(null)}/>:sheet==="language"?<div className="grid grid-cols-2 gap-2">{(Object.entries(langNames) as [Lang,string][]).map(([id,name])=><button key={id} onClick={()=>{setLang(id);pulse.updateProfile({lang:id});setSheet(null);}} className={`min-h-12 rounded-xl border px-3 text-left transition-colors ${lang===id?"border-neon bg-neon/10 text-neon":"border-line bg-surface-2 hover:border-line-strong"}`}>{name}<span className="ml-2 text-[11px] text-muted">{id}</span></button>)}</div>:sheet==="odds"?<><p className="mb-3 text-sm text-ink-2">{t(lang,"everySpin")}</p>{maxCodesTotal>0&&<p className="mb-3 rounded-xl border border-line bg-surface-2 px-3 py-2 font-mono text-xs text-ink-2">{codesExhausted?t(lang,"wheelCodesExhausted",{max:maxCodesTotal}):t(lang,"wheelCodesLeft",{n:codesRemaining??0,max:maxCodesTotal})}</p>}{(state?.wheelOdds??[]).map(p=><div key={p.prizeId} className="flex items-center justify-between gap-3 border-b border-line py-3 text-sm"><span className="min-w-0 flex-1">{p.name[lang]}{p.remaining!==undefined&&<span className="ml-2 font-mono text-[11px] text-muted">· {p.remaining===null?t(lang,"oddsUnlimited"):p.remaining===0?t(lang,"oddsExhausted"):t(lang,"oddsRemaining",{n:p.remaining})}</span>}</span><span className="flex shrink-0 items-center gap-2"><span className="h-1 w-16 overflow-hidden rounded-full bg-surface-3"><i className="block h-full rounded-full bg-stage" style={{width:`${Math.min(100,p.pct*2)}%`}}/></span><span className="w-14 text-right font-mono text-muted">{p.pct.toFixed(2)}%</span></span></div>)}<p className="mt-3 text-xs text-muted">Odds reflect currently available prizes.</p></>:<><div className="rounded-xl border border-line bg-surface-2 p-4"><p className="text-[11px] font-semibold text-muted">{t(lang,"pseudonym")}</p><p className="mt-1 break-all font-mono text-sm">{me?.deviceId}</p><p className="mt-4 text-sm">{t(lang,"opsConsent")}: {me?.consentOps?"✓":"—"}</p><p className="mt-1 text-sm">{t(lang,"marketing")}: {me?.consentMarketing?"✓":"—"}</p><p className="mt-1 text-sm">{t(lang,"locData")}: {me?.consentLocation?`✓ ${ZONES.find(z=>z.id===state?.location?.zoneId)?.name[lang]??""}`:"—"}</p></div>{me?.consentLocation&&<button className="mt-3 min-h-12 w-full rounded-xl border border-line-strong text-ink-2 transition-colors hover:text-ink" onClick={()=>setLocation(false)}>{t(lang,"locStop")}</button>}<button className="mt-4 min-h-12 w-full rounded-xl border border-crit text-crit transition-colors hover:bg-crit/10" onClick={()=>{pulse.updateProfile({consentLocation:false});["pulse.deviceId","pulse.profile","pulse.closures","pulse.outbox","pulse.lang"].forEach(key=>localStorage.removeItem(key));window.location.reload();}}>{t(lang,"delete")}</button></>}
     </Sheet>}</AnimatePresence>
     <AnimatePresence>{popup&&<motion.div key="alt-popup" data-testid="alt-popup" initial={reduce?false:{opacity:0}} animate={{opacity:1}} exit={{opacity:0}} className="fixed inset-0 z-[70] flex items-end justify-center bg-black/60 p-3 pb-[max(16px,env(safe-area-inset-bottom))] backdrop-blur-sm sm:items-center" onClick={()=>setPopup(null)}>
       <motion.article initial={reduce?false:{y:40,scale:.97}} animate={{y:0,scale:1}} transition={{type:"spring",stiffness:380,damping:30}} onClick={(e)=>e.stopPropagation()} className="relative w-full max-w-md overflow-hidden rounded-2xl border border-neon/40 bg-surface p-5 shadow-2xl">
@@ -209,23 +253,31 @@ function PhoneApp({pulse}:{pulse:PublicPulse}) {
         <div className="mt-4 flex gap-2"><button onClick={()=>{pickFacility(popup.facilityId);setHere(null);setPopup(null);}} className="min-h-12 flex-1 rounded-xl bg-neon font-extrabold text-on-neon">{MANUAL_T.altGo[lang]}</button><button onClick={()=>setPopup(null)} className="min-h-12 rounded-xl border border-line-strong px-4 font-semibold">{MANUAL_T.altStay[lang]}</button></div>
       </motion.article>
     </motion.div>}</AnimatePresence>
-    <AnimatePresence>{toast&&<motion.div key="toast" initial={reduce?false:{y:-50,opacity:0,scale:.96}} animate={{y:0,opacity:1,scale:1}} exit={{opacity:0,y:-20}} transition={{type:"spring",stiffness:420,damping:32}} className="fixed left-3 right-3 top-[calc(env(safe-area-inset-top)+12px)] z-[60] mx-auto flex max-w-md items-center gap-3 rounded-2xl border border-neon/40 bg-navy/95 p-4 shadow-xl backdrop-blur"><CheckCircle2 className="shrink-0 text-neon" size={18}/><p className="text-sm">{toast}</p></motion.div>}</AnimatePresence>
+    <AnimatePresence>{toast&&<motion.div key="toast" initial={reduce?false:{y:-50,opacity:0,scale:.96}} animate={{y:0,opacity:1,scale:1}} exit={{opacity:0,y:-20}} transition={{type:"spring",stiffness:420,damping:32}} className="fixed left-3 right-3 top-[calc(env(safe-area-inset-top)+12px)] z-[60] mx-auto flex max-w-md items-center gap-3 rounded-2xl border border-neon/40 bg-navy/95 p-4 shadow-xl backdrop-blur"><CheckCircle2 className="shrink-0 text-neon" size={18}/><p className="min-w-0 flex-1 text-sm">{toast.text}</p>{toast.wheelCta&&<Link to="/p/roata" onClick={()=>setToast(null)} className="shrink-0 rounded-lg bg-neon px-3 py-1.5 text-xs font-extrabold text-on-neon">{t(lang,"spin")}</Link>}</motion.div>}</AnimatePresence>
   </div>;
 }
 
 const levelOf = (wait: number): QueueLevel => wait < 5 ? "S" : wait <= 15 ? "M" : "L";
 
+type WheelProgress = ReturnType<typeof wheelProgress>;
+
 /** Sticky top bar: transparent over the hero, frosted once you scroll. */
-function TopBar({lang,reputation,onLanguage}:{lang:Lang;reputation:string;onLanguage:()=>void}) {
+function TopBar({lang,reputation,spins,progress,wheelActive,onLanguage}:{lang:Lang;reputation:string;spins:number;progress:WheelProgress;wheelActive:boolean;onLanguage:()=>void}) {
   const { scrollY } = useScroll();
   const [solid, setSolid] = useState(false);
   useMotionValueEvent(scrollY, "change", (y) => setSolid(y > 40));
+  const badge = !wheelActive ? "—" : spins > 0 ? String(spins) : progress.capReached ? "✓" : `${progress.current}/${progress.target}`;
   return <header className={`fixed inset-x-0 top-0 z-30 transition-[background-color,border-color,backdrop-filter] duration-300 ${solid?"glass border-b border-line":"border-b border-transparent"}`}>
     <div className={`overflow-hidden text-center text-[11px] font-medium text-muted transition-[height,opacity] duration-300 ${solid?"h-0 opacity-0":"h-auto pt-[max(8px,env(safe-area-inset-top))] opacity-100"}`}>{t(lang,"strip")}</div>
     <div className={`mx-auto flex max-w-6xl items-center justify-between px-4 lg:px-8 ${solid?"py-2 pt-[max(8px,env(safe-area-inset-top))]":"py-3"}`}>
       <Logo size={24}/>
       <div className="flex items-center gap-2">
-        <span className="rounded-full border border-stage/40 bg-stage/10 px-2.5 py-1 text-[11px] font-semibold text-stage-soft">{reputation.charAt(0)+reputation.slice(1).toLowerCase()}</span>
+        <Link to="/p/roata" data-testid="nav-wheel" className={`flex min-h-10 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12px] font-bold transition-colors ${spins > 0 && wheelActive ? "border-neon bg-neon text-on-neon shadow-[0_0_20px_-6px_var(--color-neon)]" : "border-line-strong bg-surface/60 text-ink hover:border-ink-2"}`}>
+          <Disc3 size={15} className={spins > 0 && wheelActive ? "animate-[spin_3s_linear_infinite]" : "text-neon"}/>
+          <span>{t(lang,"wheelMenu")}</span>
+          <span className={`rounded-full px-1.5 py-0.5 font-mono text-[10.5px] leading-none ${spins > 0 && wheelActive ? "bg-on-neon/15 text-on-neon" : "bg-surface-3 text-ink-2"}`}>{badge}</span>
+        </Link>
+        <span className="hidden rounded-full border border-stage/40 bg-stage/10 px-2.5 py-1 text-[11px] font-semibold text-stage-soft sm:inline">{reputation.charAt(0)+reputation.slice(1).toLowerCase()}</span>
         <button aria-label={t(lang,"language")} onClick={onLanguage} className="grid min-h-11 min-w-11 place-items-center rounded-xl border border-line-strong bg-surface/50 px-3 font-mono text-[12px] font-semibold text-ink backdrop-blur transition-colors hover:border-ink-2">{lang.toUpperCase()}</button>
       </div>
     </div>
@@ -290,15 +342,61 @@ function Hero({lang,next,lineup,clockT}:{lang:Lang;next:PublicState["nextWave"]|
   </section>;
 }
 
-/** Progress to the next wheel spin, or the spin button once one is unlocked. */
-function RewardStrip({lang,spins,reports}:{lang:Lang;spins:number;reports:number}) {
-  const filled = reports % 5;
-  if (spins > 0) return <Link to="/p/roata" className="block"><ShimmerButton background="var(--color-neon)" shimmerColor="#ffffff" borderRadius="14px" className="min-h-14 w-full justify-between border-neon px-5 text-[16px] font-extrabold text-on-neon shadow-[0_0_32px_-8px_var(--color-neon)]"><span>{t(lang,"spin")}</span><Disc3 className="animate-[spin_3s_linear_infinite]"/></ShimmerButton></Link>;
-  return <section className="panel flex items-center gap-3 rounded-2xl border border-line px-4 py-3">
-    <span className="shrink-0 font-display text-[22px] leading-none">{filled}<span className="text-muted">/5</span></span>
-    <div className="flex min-w-12 flex-1 gap-1">{[0,1,2,3,4].map(i=><div key={i} className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-3"><motion.div className="h-full rounded-full bg-neon" initial={false} animate={{width: i<filled ? "100%" : "0%"}} transition={{type:"spring",stiffness:200,damping:24,delay:i*.04}}/></div>)}</div>
-    <span className="shrink-0 whitespace-nowrap text-[12px] text-ink-2">{t(lang,"spinLeftShort",{n:Math.max(0,5-filled)})}</span>
-  </section>;
+/** Progress to the next wheel spin, or the spin button once one is unlocked. Always clickable to open the Wheel. */
+function RewardStrip({lang,spins,progress,enabled,codesPaused,codesExhausted,codesRemaining,maxCodesTotal,prizesCount}:{lang:Lang;spins:number;progress:WheelProgress;enabled:boolean;codesPaused:boolean;codesExhausted:boolean;codesRemaining:number|null;maxCodesTotal:number;prizesCount:number}) {
+  if (!enabled || codesPaused || codesExhausted) {
+    const label = !enabled ? t(lang,"wheelPaused") : codesPaused ? t(lang,"wheelCodesPaused") : t(lang,"wheelCodesExhausted",{max:maxCodesTotal});
+    return <Link to="/p/roata" data-testid="reward-strip" className="panel flex items-center gap-3 rounded-2xl border border-line px-4 py-3 text-muted transition-colors hover:border-line-strong">
+      <Disc3 size={18} className="shrink-0"/>
+      <div className="min-w-0 flex-1">
+        <div className="text-[13px] font-semibold">{label}</div>
+        {prizesCount > 0 && <div className="text-[11.5px] text-ink-2">{t(lang,"wheelSeePrizes")} ({prizesCount})</div>}
+      </div>
+      <ChevronRight size={16} className="shrink-0"/>
+    </Link>;
+  }
+  if (spins > 0) {
+    return <Link to="/p/roata" data-testid="reward-strip" className="block">
+      <ShimmerButton background="var(--color-neon)" shimmerColor="#ffffff" borderRadius="14px" className="min-h-14 w-full justify-between border-neon px-5 text-[16px] font-extrabold text-on-neon shadow-[0_0_32px_-8px_var(--color-neon)]">
+        <span className="flex items-center gap-2">{t(lang,"spin")}{spins > 1 && <span className="rounded-full bg-on-neon/15 px-2 py-0.5 font-mono text-[12px]">×{spins}</span>}</span>
+        <Disc3 className="animate-[spin_3s_linear_infinite]"/>
+      </ShimmerButton>
+    </Link>;
+  }
+  if (progress.capReached) {
+    return <Link to="/p/roata" data-testid="reward-strip" className="panel flex items-center gap-3 rounded-2xl border border-line px-4 py-3 transition-colors hover:border-line-strong">
+      <Disc3 size={18} className="shrink-0 text-neon"/>
+      <div className="min-w-0 flex-1">
+        <div className="text-[13.5px] font-semibold">{t(lang,"wheelCapReached")}</div>
+        <div className="text-[11.5px] text-muted">{t(lang,"wheelSeePrizes")} ({prizesCount})</div>
+      </div>
+      <ChevronRight size={16} className="shrink-0 text-muted"/>
+    </Link>;
+  }
+  const pct = Math.min(100, Math.round((progress.current / Math.max(1, progress.target)) * 100));
+  return <Link to="/p/roata" data-testid="reward-strip" className="panel block rounded-2xl border border-line px-4 py-3 transition-colors hover:border-line-strong">
+    <div className="flex items-center gap-3">
+      <Disc3 size={17} className="shrink-0 text-neon"/>
+      <span className="shrink-0 font-display text-[22px] leading-none">{progress.current}<span className="text-muted">/{progress.target}</span></span>
+      {progress.target <= 10
+        ? <div className="flex min-w-12 flex-1 gap-1">{Array.from({length:progress.target},(_,i)=><div key={i} className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-3"><motion.div className="h-full rounded-full bg-neon" initial={false} animate={{width:i<progress.current?"100%":"0%"}} transition={{type:"spring",stiffness:200,damping:24,delay:i*.04}}/></div>)}</div>
+        : <div className="h-1.5 min-w-12 flex-1 overflow-hidden rounded-full bg-surface-3"><motion.div className="h-full rounded-full bg-neon" initial={false} animate={{width:`${pct}%`}} transition={{type:"spring",stiffness:200,damping:24}}/></div>}
+      <span className="shrink-0 whitespace-nowrap text-[12px] text-ink-2">{t(lang,"spinLeftShort",{n:progress.remaining})}</span>
+      <ChevronRight size={16} className="shrink-0 text-muted"/>
+    </div>
+    <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-muted">
+      <span>{t(lang,"wheelSubHint")}</span>
+      {maxCodesTotal > 0 && codesRemaining !== null && <span className="font-mono text-[10.5px] text-ink-2">{t(lang,"wheelCodesLeft",{n:codesRemaining,max:maxCodesTotal})}</span>}
+    </div>
+  </Link>;
+}
+
+function QuickAnswerBar({lang,disabled,compact=false,onReport}:{lang:Lang;disabled:boolean;compact?:boolean;onReport:(level:QueueLevel)=>void}) {
+  const labels = [t(lang,"small"),t(lang,"medium"),t(lang,"large")];
+  return <div className="mt-2.5 flex items-center justify-between gap-2">
+    <AnimatePresence mode="wait" initial={false}><motion.span key={disabled?"thanks":"ask"} initial={{opacity:0,y:4}} animate={{opacity:1,y:0}} exit={{opacity:0,y:-4}} className={`whitespace-nowrap text-[12px] ${disabled?"font-semibold text-neon":"text-muted"}`}>{disabled?t(lang,"thanks"):t(lang,"ask")}</motion.span></AnimatePresence>
+    <div className="flex gap-1 rounded-xl border border-line-strong bg-bg/50 p-1">{levels.map((lv,i)=><motion.button key={lv} whileTap={disabled?undefined:{scale:.92}} disabled={disabled} onClick={()=>onReport(lv)} className={`relative rounded-lg text-[12.5px] font-semibold text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink disabled:opacity-40 ${compact?"min-h-9 min-w-[46px] px-2":"min-h-10 min-w-[54px] px-2.5"}`}><span className="absolute inset-x-3 bottom-1 h-0.5 rounded-full" style={{background:levelColor[lv]}}/>{labels[i]}</motion.button>)}</div>
+  </div>;
 }
 
 /** One queue: tap the name to find it on the map; tap Mică/Medie/Mare to report. */
@@ -311,11 +409,19 @@ function QueueRow({lang,name,landmark,wait,disabled,onPick,onReport}:{lang:Lang;
       <button className="min-h-8 min-w-0 flex-1 text-left" onClick={onPick}><span className="block truncate text-[14.5px] font-semibold">{name}</span><span className="block truncate text-[12px] text-muted">{landmark}</span></button>
       <div className="shrink-0 text-right"><span className="block whitespace-nowrap font-mono text-[17px] font-semibold leading-none">{wait<1?t(lang,"free"):<>~<NumberTicker value={Math.round(wait)}/> min</>}</span><span className="mt-1 block text-[11.5px] font-semibold" style={{color:levelColor[level]}}>{labels[["S","M","L"].indexOf(level)]}</span></div>
     </div>
-    <div className="mt-2.5 flex items-center justify-between gap-2">
-      <AnimatePresence mode="wait" initial={false}><motion.span key={disabled?"thanks":"ask"} initial={{opacity:0,y:4}} animate={{opacity:1,y:0}} exit={{opacity:0,y:-4}} className={`whitespace-nowrap text-[12px] ${disabled?"font-semibold text-neon":"text-muted"}`}>{disabled?t(lang,"thanks"):t(lang,"ask")}</motion.span></AnimatePresence>
-      <div className="flex gap-1 rounded-xl border border-line-strong bg-bg/50 p-1">{levels.map((lv,i)=><motion.button key={lv} whileTap={disabled?undefined:{scale:.92}} disabled={disabled} onClick={()=>onReport(lv)} className="relative min-h-10 min-w-[54px] rounded-lg px-2.5 text-[12.5px] font-semibold text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink disabled:opacity-40"><span className="absolute inset-x-3 bottom-1 h-0.5 rounded-full" style={{background:levelColor[lv]}}/>{labels[i]}</motion.button>)}</div>
-    </div>
+    <QuickAnswerBar lang={lang} disabled={disabled} onReport={onReport}/>
   </article>;
+}
+
+function CompactQueueRow({lang,name,subtitle,stripeColor,readout,disabled,onPick,onReport}:{lang:Lang;name:string;subtitle:string;stripeColor:string;readout:string;disabled:boolean;onPick:()=>void;onReport:(level:QueueLevel)=>void}) {
+  return <div className="rounded-xl border border-line bg-surface-2/70 p-3">
+    <button onClick={onPick} className="flex w-full items-center gap-3 text-left text-xs transition-colors hover:opacity-90">
+      <i className="h-8 w-1 shrink-0 rounded-full" style={{background:stripeColor}}/>
+      <span className="min-w-0 flex-1"><b className="block truncate text-[13px]">{name}</b><span className="mt-0.5 block truncate text-muted">{subtitle}</span></span>
+      <span className="shrink-0 font-mono text-[12px] font-semibold text-ink-2">{readout}</span>
+    </button>
+    <QuickAnswerBar lang={lang} disabled={disabled} compact onReport={onReport}/>
+  </div>;
 }
 
 function MoreQueues({lang,count,children}:{lang:Lang;count:number;children:ReactNode}) {
@@ -390,9 +496,9 @@ function LocationPrompt({lang,sharing,onAllow,onStop,onClose}:{lang:Lang;sharing
   </div>;
 }
 
-function VenueMap({state,lang,selected,onClose,hereId,onHere}:{state:PublicState;lang:Lang;selected:string|null;onClose:()=>void;hereId?:string|null;onHere?:(id:string|null)=>void}) {
+function VenueMap({state,lang,selected,onClose,hereId,onHere,onReport,cooldowns}:{state:PublicState;lang:Lang;selected:string|null;onClose:()=>void;hereId?:string|null;onHere?:(id:string|null)=>void;onReport?:(facilityId:string,level:QueueLevel)=>void;cooldowns?:Record<string,number>}) {
   // The real Beach, Please! / NIBIRU map (vector, works offline). Tapping any point shows how crowded it is right now.
-  return <div id="pulse-map" className="map-frame h-[min(62vh,460px)] w-full scroll-mt-20 lg:h-[min(70vh,620px)]"><FestivalMap facilities={state.facilities} selected={selected} onInfoClose={onClose} socialProof={state.socialProof} festivalMinute={state.clock.t} lang={lang} variant="phone" showBadge={false} manual={state.manual?.places} hereId={state.manual?hereId:undefined} onHere={state.manual?onHere:undefined}/></div>;
+  return <div id="pulse-map" className="map-frame h-[min(62vh,460px)] w-full scroll-mt-20 lg:h-[min(70vh,620px)]"><FestivalMap facilities={state.facilities} selected={selected} onInfoClose={onClose} socialProof={state.socialProof} festivalMinute={state.clock.t} lang={lang} variant="phone" showBadge={false} manual={state.manual?.places} hereId={state.manual?hereId:undefined} onHere={state.manual?onHere:undefined} onReport={onReport} cooldowns={cooldowns}/></div>;
 }
 
 /** Beach, Please! / NIBIRU layout switch. The live event comes from the organisers; the other one opens as a preview. */
@@ -431,17 +537,37 @@ function ManualIntro({lang,hereName,onStop}:{lang:Lang;hereName?:string;onStop:(
   </section>;
 }
 
-function ManualQueues({lang,places,order,onPick}:{lang:Lang;places:Record<string,PlaceReading>;order:string[];onPick:(id:string)=>void}) {
+function ManualQueues({lang,places,order,cooldowns,onPick,onReport}:{lang:Lang;places:Record<string,PlaceReading>;order:string[];cooldowns:Record<string,number>;onPick:(id:string)=>void;onReport:(facilityId:string,level:QueueLevel)=>void}) {
   const withData = order.filter((id) => places[id]?.wait);
   const without = order.filter((id) => !places[id]?.wait);
+  const primaryIds = withData.length >= 5 ? withData : [...withData, ...without.slice(0, 5 - withData.length)];
+  const restIds = order.filter((id) => !primaryIds.includes(id));
   const color = (s: PlaceReading["status"]) => s === "critical" ? "var(--color-crit)" : s === "busy" ? "var(--color-warn)" : "var(--color-ok)";
   return <>
     {!withData.length && <div className="rounded-xl border border-dashed border-line-strong p-4 text-sm text-muted">{MANUAL_T.more[lang]}</div>}
-    {withData.map((id) => { const f = FACILITIES.find((x) => x.id === id)!; const r = places[id]!; return <button key={id} data-testid="manual-queue" onClick={() => onPick(id)} className="panel flex w-full items-center gap-3 rounded-xl border border-line p-3 text-left">
-      <i className="h-10 w-1.5 shrink-0 rounded-full" style={{background:color(r.status)}}/>
-      <span className="min-w-0 flex-1"><span className="block truncate text-[14.5px] font-semibold">{f.name[lang]}</span><span className="block truncate text-[12px] text-muted">{rangeText(r.min, r.max, lang)} {MANUAL_T.inLine[lang]}</span></span>
-      <span className="shrink-0 font-mono text-[14px] font-bold" style={{color:color(r.status)}}>{waitText(r.wait!)}</span>
-    </button>; })}
-    {without.length > 0 && <MoreQueues lang={lang} count={order.length}>{without.map((id) => { const f = FACILITIES.find((x) => x.id === id)!; return <button key={id} onClick={() => onPick(id)} className="flex w-full items-center gap-3 rounded-lg bg-surface-2/70 p-3 text-left text-xs hover:bg-surface-3"><i className="h-2 w-2 rounded-full bg-line-strong"/><span className="min-w-0 flex-1 truncate">{f.name[lang]}</span><span className="text-muted">{MANUAL_T.noData[lang]}</span></button>; })}</MoreQueues>}
+    {primaryIds.map((id) => {
+      const f = FACILITIES.find((x) => x.id === id)!;
+      const r = places[id];
+      const hasWait = !!r?.wait;
+      const stripe = hasWait ? color(r.status) : "var(--color-line-strong)";
+      const disabled = (cooldowns[id] ?? 0) > Date.now();
+      return <article key={id} data-testid="manual-queue" className="panel relative overflow-hidden rounded-2xl border border-line py-3 pl-4 pr-3">
+        <span aria-hidden className="absolute inset-y-3 left-0 w-1 rounded-r-full" style={{background:stripe}}/>
+        <button onClick={() => onPick(id)} className="flex w-full items-center justify-between gap-3 text-left">
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[14.5px] font-semibold">{f.name[lang]}</span>
+            <span className="block truncate text-[12px] text-muted">{hasWait ? `${rangeText(r.min, r.max, lang)} ${MANUAL_T.inLine[lang]}` : f.landmark[lang]}</span>
+          </span>
+          <span className="shrink-0 font-mono text-[14px] font-bold" style={{color:hasWait?color(r.status):"var(--color-muted)"}}>{hasWait ? waitText(r.wait!) : MANUAL_T.noData[lang]}</span>
+        </button>
+        <QuickAnswerBar lang={lang} disabled={disabled} onReport={(lv) => onReport(id, lv)}/>
+      </article>;
+    })}
+    {restIds.length > 0 && <MoreQueues lang={lang} count={order.length}>{restIds.map((id) => {
+      const f = FACILITIES.find((x) => x.id === id)!;
+      const r = places[id];
+      const hasWait = !!r?.wait;
+      return <CompactQueueRow key={id} lang={lang} name={f.name[lang]} subtitle={hasWait ? `${rangeText(r.min, r.max, lang)} ${MANUAL_T.inLine[lang]}` : f.landmark[lang]} stripeColor={hasWait ? color(r.status) : "var(--color-line-strong)"} readout={hasWait ? waitText(r.wait!) : MANUAL_T.noData[lang]} disabled={(cooldowns[id] ?? 0) > Date.now()} onPick={() => onPick(id)} onReport={(lv) => onReport(id, lv)}/>;
+    })}</MoreQueues>}
   </>;
 }

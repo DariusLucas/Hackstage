@@ -1,6 +1,7 @@
 import { describe, expect, it, beforeEach } from "vitest";
-import { setVenue } from "../../venue";
+import { FACILITIES, setVenue } from "../../venue";
 import { alternativeFor, createManualState, eventEntries, manualPlaces, parseCount, parseRange, readAll, validateEntry, valueAt, type ManualEntry } from "../manual";
+import { shouldAwardSpin, spinMilestones, wheelProgress } from "../wheel";
 import { createWorld } from "../world";
 
 const e = (placeId: string, t: number, min: number, max: number, source: ManualEntry["source"] = "typed"): ManualEntry => ({ id: `${placeId}-${t}-${min}`, venueId: "beach_please", placeId, t, min, max, source });
@@ -150,5 +151,170 @@ describe("presumed cause", () => {
     m.entries.push({ id: "x", venueId: m.entries[0]!.venueId, placeId: "food_kfc", min: 40, max: 80, t: 100, source: "typed" });
     expect(presumedCause("food_kfc", m.entries, 120)?.kind).toBe("typed");
     expect(presumedCause("food_kfc", m.entries, 90)).toBeNull();
+  });
+});
+
+describe("wheel in manual mode and custom thresholds", () => {
+  beforeEach(() => { setVenue("beach_please"); });
+
+  it("persists human queue answers across ticks without overwriting manual waits, unlocks a spin, and logs spin wins", () => {
+    const manual = createManualState();
+    manual.entries.push(e("wc_arena", 100, 200, 300));
+    const w = createWorld({ manual, demoLenient: false });
+    w.tick(0.25);
+    const waitBefore = w.facilities.find((f) => f.id === "wc_arena")!.waitMin;
+
+    // 5 human answers across distinct facilities (including places without manual data)
+    for (let i = 0; i < 5; i++) {
+      const fid = FACILITIES[i]!.id;
+      const res = w.report({ deviceId: "phone-1", facilityId: fid, level: "L", source: "human" });
+      expect(res.validated).toBe(true);
+    }
+    // 3-minute anti-spam on the same facility
+    const spam = w.report({ deviceId: "phone-1", facilityId: FACILITIES[0]!.id, level: "S", source: "human" });
+    expect(spam.spam).toBe(true);
+
+    // Ticks in manual mode keep human reports, create zero clusters, and preserve organizer waits
+    for (let i = 0; i < 5; i++) w.tick(0.25);
+    expect(w.reports.length).toBe(5);
+    expect(w.clusters.length).toBe(0);
+    expect(w.facilities.find((f) => f.id === "wc_arena")!.waitMin).toBe(waitBefore);
+
+    const profile = w.profiles.get("phone-1")!;
+    expect(profile.validatedReports).toBe(5);
+    expect(profile.spinsAvailable).toBe(1);
+
+    const spun = w.spin("phone-1");
+    expect(spun.ok).toBe(true);
+    if (!spun.ok) return;
+    expect(spun.result.token).toMatch(/^PLS-/);
+    expect(profile.spinsAvailable).toBe(0);
+    expect(profile.spinsUsedToday).toBe(1);
+    expect(w.wheel.prizes.find((p) => p.id === spun.prize.id)!.wonToday).toBe(1);
+    expect(w.wheel.spentTodayLei).toBe(spun.prize.unitCostLei);
+    const feedWin = w.snapshot().recentFeed.find((x) => x.type === "spin");
+    expect(feedWin?.text).toContain(spun.result.token);
+  });
+
+  it("computes spinMilestones, shouldAwardSpin, and wheelProgress for custom thresholds and daily caps", () => {
+    const cfg = { thresholds: [3, 6] as [number, number], spinsPerDayCap: 3 };
+    expect(spinMilestones(cfg)).toEqual([3, 6, 9]);
+    expect(shouldAwardSpin(2, 0, 0, cfg)).toBe(false);
+    expect(shouldAwardSpin(3, 0, 0, cfg)).toBe(true);
+    expect(shouldAwardSpin(9, 2, 1, cfg)).toBe(false); // cap already reached with used+available
+
+    expect(wheelProgress(0, 0, 0, cfg)).toMatchObject({ current: 0, target: 3, remaining: 3, nextSpinAt: 3, capReached: false });
+    expect(wheelProgress(4, 1, 0, cfg)).toMatchObject({ current: 1, target: 3, remaining: 2, nextSpinAt: 6, capReached: false });
+    expect(wheelProgress(9, 3, 0, cfg)).toMatchObject({ current: 3, target: 3, remaining: 0, capReached: true, allEarned: true });
+  });
+
+  it("supports organizer code formatting, pause toggle, total cap, lookup, redeem, revoke, and manual issuance", () => {
+    const manual = createManualState();
+    const w = createWorld({ manual, demoLenient: true });
+    w.wheel.codePrefix = "BP26";
+    w.wheel.codeLength = 6;
+    w.wheel.maxCodesTotal = 2;
+
+    // Award a spin to phone-1 (demoLenient enables consecutive reports; give threshold reports)
+    const threshold = w.wheel.thresholds[0];
+    for (let i = 0; i < threshold; i++) {
+      w.report({ deviceId: "phone-1", facilityId: FACILITIES[i % FACILITIES.length]!.id, level: "L", source: "human" });
+    }
+    expect(w.profiles.get("phone-1")!.spinsAvailable).toBe(1);
+
+    // Pause blocks both participant spins and manual issuance
+    w.wheel.codeGenerationEnabled = false;
+    const pausedSpin = w.spin("phone-1");
+    expect(pausedSpin).toMatchObject({ ok: false, reason: "codes_paused" });
+    const nonFallback = w.wheel.prizes.find((p) => !p.isFallback) ?? w.wheel.prizes[0]!;
+    const pausedManual = w.issueManualCode(nonFallback.id);
+    expect(pausedManual).toMatchObject({ ok: false, reason: "codes_paused" });
+
+    // Resume and spin once -> custom prefix & length, decrements codesRemaining
+    w.wheel.codeGenerationEnabled = true;
+    const spin1 = w.spin("phone-1");
+    expect(spin1.ok).toBe(true);
+    if (!spin1.ok) return;
+    expect(spin1.result.token).toMatch(/^BP26-[A-Z0-9]{6}$/);
+
+    const pubAfterSpin = w.publicState("phone-1");
+    expect(pubAfterSpin.wheelMeta?.codesRemaining).toBe(1);
+    expect(pubAfterSpin.wheelMeta?.maxCodesTotal).toBe(2);
+    expect(pubAfterSpin.me?.prizes[0]?.token).toBe(spin1.result.token);
+    expect(pubAfterSpin.me?.prizes[0]?.redeemedAt).toBeUndefined();
+
+    // Lookup (case-insensitive and dashless) and double-redeem check
+    const dashless = spin1.result.token.replace("-", "").toLowerCase();
+    const looked = w.lookupCode(dashless);
+    expect(looked.status).toBe("valid");
+    expect(looked.code?.token).toBe(spin1.result.token);
+
+    const unknown = w.lookupCode("NOPE-9999");
+    expect(unknown.status).toBe("invalid");
+
+    const redeem1 = w.redeemCode(dashless);
+    expect(redeem1.ok).toBe(true);
+    expect(redeem1.status).toBe("redeemed_now");
+    expect(redeem1.code?.redeemedAt).toBeTypeOf("number");
+    expect(w.profiles.get("phone-1")?.prizes[0]?.redeemedAt).toBe(redeem1.code?.redeemedAt);
+    expect(w.publicState("phone-1").me?.prizes[0]?.redeemedAt).toBe(redeem1.code?.redeemedAt);
+
+    const redeem2 = w.redeemCode(spin1.result.token);
+    expect(redeem2.ok).toBe(false);
+    expect(redeem2.status).toBe("already_redeemed");
+
+    // Manual issuance fills remaining capacity (maxCodesTotal = 2)
+    const stockBefore = nonFallback.stock;
+    const wonBefore = nonFallback.wonToday;
+    const spentBefore = w.wheel.spentTodayLei;
+
+    const issued1 = w.issueManualCode(nonFallback.id);
+    expect(issued1.ok).toBe(true);
+    if (!issued1.ok) return;
+    expect(issued1.code.token).toMatch(/^BP26-[A-Z0-9]{6}$/);
+    expect(nonFallback.wonToday).toBe(wonBefore + 1);
+    expect(nonFallback.stock).toBe(stockBefore - 1);
+    expect(w.wheel.spentTodayLei).toBe(spentBefore + nonFallback.unitCostLei);
+
+    const pubExhausted = w.publicState("phone-1");
+    expect(pubExhausted.wheelMeta?.codesRemaining).toBe(0);
+    expect(pubExhausted.wheelMeta?.codesIssued).toBe(2);
+    expect(pubExhausted.wheelOdds?.find((o) => o.prizeId === nonFallback.id)?.remaining).toBe(
+      nonFallback.dailyCap > 0
+        ? Math.max(0, Math.min(nonFallback.stock, nonFallback.dailyCap - nonFallback.wonToday))
+        : nonFallback.stock,
+    );
+
+    // Extra issuance is rejected while cap is reached
+    const issuedOverflow = w.issueManualCode(nonFallback.id);
+    expect(issuedOverflow).toMatchObject({ ok: false, reason: "codes_exhausted" });
+
+    // Revoking the manually issued code restores stock/budget/wonToday and frees a total cap slot
+    const revManual = w.revokeCode(issued1.code.token);
+    expect(revManual.ok).toBe(true);
+    expect(revManual.code?.revoked).toBe(true);
+    expect(nonFallback.wonToday).toBe(wonBefore);
+    expect(nonFallback.stock).toBe(stockBefore);
+    expect(w.wheel.spentTodayLei).toBe(spentBefore);
+    expect(w.lookupCode(issued1.code.token).status).toBe("revoked");
+    expect(w.publicState("phone-1").wheelMeta?.codesRemaining).toBe(1);
+
+    // Redeemed codes cannot be revoked; unclaimed spin codes can be revoked and mirror onto profile.prizes
+    expect(w.revokeCode(spin1.result.token).ok).toBe(false);
+
+    for (let i = 0; i < threshold; i++) {
+      w.report({ deviceId: "phone-2", facilityId: FACILITIES[i % FACILITIES.length]!.id, level: "L", source: "human" });
+    }
+    const spin2 = w.spin("phone-2");
+    expect(spin2.ok).toBe(true);
+    if (!spin2.ok) return;
+    expect(w.publicState("phone-2").wheelMeta?.codesRemaining).toBe(0);
+
+    const revSpin = w.revokeCode(spin2.result.token);
+    expect(revSpin.ok).toBe(true);
+    expect(w.profiles.get("phone-2")?.prizes[0]?.revoked).toBe(true);
+    expect(w.publicState("phone-2").me?.prizes[0]?.revoked).toBe(true);
+    expect(w.publicState("phone-1").wheelMeta?.codesRemaining).toBe(1);
+    expect(w.snapshot().wheelCodes?.length).toBe(3);
   });
 });

@@ -1,7 +1,8 @@
 import { uuid } from "@/lib/uuid";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { FACILITIES, LINEUP, VENUE_ID, setVenue } from "@shared/venue";
-import type { VenueId } from "@shared/types";
+import { shouldAwardSpin, wheelOdds, wheelProgress } from "@shared/engine/wheel";
+import type { VenueId, WheelConfig } from "@shared/types";
 import type { DeviceProfile, Lang, LoopClosure, Prize, PublicState, QueueLevel, SpinResult } from "@shared/types";
 import type { PublicPulse } from "@/lib/usePublicPulse";
 
@@ -26,11 +27,25 @@ const defaultProfile = (): DeviceProfile => {
   try { if (saved) return { ...JSON.parse(saved), deviceId: localStorage.getItem("pulse.deviceId") || uuid() }; } catch { /* start with a clean demo profile */ }
   return { deviceId: localStorage.getItem("pulse.deviceId") || uuid(), lang: "ro", ticket: "GA", zoneId: "center", consentOps: false, consentMarketing: false, validatedReports: 0, totalReports: 0, spinsAvailable: 0, spinsUsedToday: 0, questionsToday: 0, reputation: "nou", prizes: [] };
 };
+const mockWheelConfig: WheelConfig = {
+  dailyBudgetLei: 600,
+  spentTodayLei: 0,
+  spinsPerDayCap: 2,
+  thresholds: [5, 10],
+  enabled: true,
+  codePrefix: "PLS",
+  codeLength: 4,
+  maxCodesTotal: 0,
+  codeGenerationEnabled: true,
+  prizes: prizeList,
+};
 const facilityWaits = [4, 7, 11, 3, 18, 9, 5, 6, 2, 8, 12, 4];
 const sampleState = (me: DeviceProfile): PublicState => ({
   clock: { t: 125 },
   facilities: FACILITIES.map((f, i) => ({ id: f.id, waitMin: facilityWaits[i] ?? 6, status: (facilityWaits[i] ?? 6) < 5 ? "ok" : (facilityWaits[i] ?? 6) > 15 ? "critical" : "busy", trend: i % 3 === 0 ? "down" : i % 3 === 1 ? "up" : "flat" })),
   nextWave: { slotId: "m2", artist: "Swae Lee", stageId: "main", inMin: 10 }, lineup: LINEUP, socialProof: { wc_berarie: 41, wc_food: 24, wc_arena: 18 }, me,
+  wheelOdds: wheelOdds(mockWheelConfig).prizes.map((x) => ({ prizeId: x.prize.id, name: x.prize.name, pct: x.probability * 100, available: x.probability > 0, remaining: x.prize.isFallback ? null : Math.max(0, Math.min(x.prize.stock, x.prize.dailyCap - x.prize.wonToday)) })),
+  wheelMeta: { enabled: mockWheelConfig.enabled, thresholds: [...mockWheelConfig.thresholds] as [number, number], spinsPerDayCap: mockWheelConfig.spinsPerDayCap, codePrefix: "PLS", codeGenerationEnabled: true, maxCodesTotal: 0, codesIssued: me.prizes.length, codesRemaining: null },
   location: { sharing: !!me.consentLocation, zoneId: me.consentLocation ? "center" : undefined, zoneSharing: me.consentLocation ? 2140 : undefined, zoneSuppressed: false, total: 12850 },
   notices: [{ id: "notice-1", text: { ro: "Lil Uzi Vert întârzie 20 min. Barurile din zona ta au cozi mici.", en: "Lil Uzi Vert is 20 min late. Nearby bars have short lines.", bg: "Lil Uzi Vert закъснява с 20 мин. Близките барове са с малки опашки.", hu: "A Lil Uzi Vert 20 percet késik. A közeli bároknál rövid a sor." }, critical: true, at: Date.now() }],
 });
@@ -72,11 +87,21 @@ export function useMockPublicPulse(): PublicPulse {
   const dismissQuestion = useCallback(() => setQuestion(null), []);
   const report: PublicPulse["report"] = useCallback((facilityId, level, questionId) => {
     void questionId;
-    setMe((current) => ({ ...current, totalReports: current.totalReports + 1, validatedReports: current.validatedReports + 1, spinsAvailable: Math.floor((current.validatedReports + 1) / 5) + Math.floor((current.validatedReports + 1) / 10) }));
-    setLastAck((previous) => {
-      const validated = me.validatedReports + 1;
-      return { reportId: `r-${Date.now()}`, validated: true, confirmations: (previous?.confirmations ?? 41) + 1, progress: { validated, nextSpinAt: validated < 5 ? 5 : validated < 10 ? 10 : 15 }, spinUnlocked: validated === 5 || validated === 10 };
+    const nextValidated = me.validatedReports + 1;
+    const unlocked = shouldAwardSpin(nextValidated, me.spinsUsedToday, me.spinsAvailable, mockWheelConfig);
+    const prog = wheelProgress(nextValidated, me.spinsUsedToday, me.spinsAvailable + (unlocked ? 1 : 0), mockWheelConfig);
+    setMe((current) => {
+      const validated = current.validatedReports + 1;
+      const earn = shouldAwardSpin(validated, current.spinsUsedToday, current.spinsAvailable, mockWheelConfig);
+      return { ...current, totalReports: current.totalReports + 1, validatedReports: validated, spinsAvailable: current.spinsAvailable + (earn ? 1 : 0) };
     });
+    setLastAck((previous) => ({
+      reportId: `r-${Date.now()}`,
+      validated: true,
+      confirmations: (previous?.confirmations ?? 41) + 1,
+      progress: { validated: nextValidated, nextSpinAt: prog.nextSpinAt },
+      spinUnlocked: unlocked,
+    }));
     if (!connected) {
       let queued: unknown[] = [];
       try { queued = JSON.parse(localStorage.getItem("pulse.outbox") || "[]") as unknown[]; } catch { /* replace malformed demo outbox */ }

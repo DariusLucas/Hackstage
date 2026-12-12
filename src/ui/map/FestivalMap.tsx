@@ -5,7 +5,7 @@
  */
 import { useEffect, useId, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { Beer, Coffee, CreditCard, Crown, DoorOpen, Dumbbell, FerrisWheel, Handshake, Info, Lock, Minus, Music, Plus, Recycle, Rotate3d, Search, Shield, Shirt, ShoppingBasket, Toilet, TrainFront, Cross, Utensils, X, Maximize2 } from "lucide-react";
-import type { ActiveRedirect, FacilityState, IncidentCluster, Lang, L10n, LocationDensity, Poi, PoiCategory, VenueId } from "@shared/types";
+import type { ActiveRedirect, FacilityState, IncidentCluster, Lang, L10n, LocationDensity, Poi, PoiCategory, QueueLevel, VenueId } from "@shared/types";
 import { FACILITIES, LINEUP, MAP_H, MAP_W, POIS, SITE_VIEW, STAGES, VENUES } from "@shared/venue";
 import { DENSITY_COLORS, CrowdMeter, areaCrowd, facilityCrowd, manualCrowd, stageCrowd } from "./crowd";
 import type { PlaceReading } from "@shared/engine/manual";
@@ -116,9 +116,12 @@ export interface FestivalMapProps {
   /** Phone, manual mode: "I'm here" on a tapped place (drives the wait pop-up). */
   hereId?: string | null;
   onHere?: (placeId: string | null) => void;
+  /** Phone: quick-answer queue buttons inside the map info card. */
+  onReport?: (facilityId: string, level: QueueLevel) => void;
+  cooldowns?: Record<string, number>;
 }
 
-export function FestivalMap({ facilities, selected, onPick, lang = "ro", variant = "ops", clusters = [], festivalMinute, socialProof, onInfoClose, heat = true, compact = false, className, insets = {}, showBadge = true, redirects = [], highlight = [], density, manual, hereId, onHere }: FestivalMapProps) {
+export function FestivalMap({ facilities, selected, onPick, lang = "ro", variant = "ops", clusters = [], festivalMinute, socialProof, onInfoClose, heat = true, compact = false, className, insets = {}, showBadge = true, redirects = [], highlight = [], density, manual, hereId, onHere, onReport, cooldowns }: FestivalMapProps) {
   const noData = (id: string) => !!manual && !manual[id];
   const blurId = `density-blur-${useId().replace(/:/g, "")}`;
   const venue = useVenue();
@@ -309,23 +312,39 @@ export function FestivalMap({ facilities, selected, onPick, lang = "ro", variant
       </div>
     </div>}
     {/* tap-for-info card */}
-    {info && <InfoCard item={info} lang={lang} dark={dark} live={states[info.id]} states={states} t={festivalMinute} proof={socialProof?.[info.id]} onClose={closeInfo} venue={venue} bottom={(compact ? 8 : searchOpen ? 92 : 50) + I.bottom - 8} manual={manual} hereId={hereId} onHere={onHere}/>}
+    {info && <InfoCard item={info} lang={lang} dark={dark} live={states[info.id]} states={states} t={festivalMinute} proof={socialProof?.[info.id]} onClose={closeInfo} venue={venue} bottom={(compact ? 8 : searchOpen ? 92 : 50) + I.bottom - 8} manual={manual} hereId={hereId} onHere={onHere} onReport={onReport} cooldowns={cooldowns}/>}
   </div>;
 }
 
-function InfoCard({ item, lang, dark, live, states, t, proof, onClose, venue, bottom, manual, hereId, onHere }: { item: Item; lang: Lang; dark: boolean; live?: LiveFacility; states: Record<string, LiveFacility>; t?: number; proof?: number; onClose: () => void; venue: VenueId; bottom: number; manual?: Record<string, PlaceReading>; hereId?: string | null; onHere?: (placeId: string | null) => void }) {
+function InfoCard({ item, lang, dark, live, states, t, proof, onClose, venue, bottom, manual, hereId, onHere, onReport, cooldowns }: { item: Item; lang: Lang; dark: boolean; live?: LiveFacility; states: Record<string, LiveFacility>; t?: number; proof?: number; onClose: () => void; venue: VenueId; bottom: number; manual?: Record<string, PlaceReading>; hereId?: string | null; onHere?: (placeId: string | null) => void; onReport?: (facilityId: string, level: QueueLevel) => void; cooldowns?: Record<string, number> }) {
   const stage = item.kind === "stage" ? STAGES.find((s) => s.id === item.id) : undefined;
   const facility = item.kind === "facility" ? FACILITIES.find((f) => f.id === item.id) : undefined;
   const poi = item.kind === "poi" ? POIS.find((p) => p.id === item.id) : undefined;
   const allowed = facility?.ticketsAllowed ?? poi?.ticketsAllowed;
   const sets = stage ? LINEUP.filter((x) => x.stageId === stage.id) : [];
   const hhmm = (t: number) => { const m = ((18 * 60 + Math.round(t)) % 1440); return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`; };
+  const coolingDown = !!(facility && cooldowns?.[facility.id] && cooldowns[facility.id]! > Date.now());
   return <div onClick={(e) => e.stopPropagation()} className={`absolute left-2 z-20 w-[min(320px,calc(100%-16px))] rounded-lg border p-3 overflow-y-auto overscroll-contain shadow-2xl ${dark ? "border-white/15 bg-[#121212]/95 text-white" : "border-black/10 bg-white/95 text-[#3b0b34]"}`} style={{ bottom, maxHeight: `calc(100% - ${bottom + 10}px)` }}>
     <div className="flex items-start justify-between gap-2">
       <div className="min-w-0"><p className="text-[10px] font-bold uppercase tracking-widest opacity-60">{CAT_LABEL[item.cat][lang]}{item.code ? ` · ${UI.code[lang]}: ${item.code}` : ""}</p><h3 className="mt-0.5 text-[15px] font-bold leading-tight">{item.label?.[lang] ?? item.name}</h3></div>
       <button onClick={onClose} aria-label="close" className="grid h-7 w-7 shrink-0 place-items-center opacity-70"><X size={15}/></button>
     </div>
     {(() => { if (manual && (facility || stage)) return <CrowdMeter crowd={manualCrowd(manual[facility ? facility.id : `stage:${stage!.id}`], lang, stage?.capacity)} lang={lang} dark={dark}/>; const crowd = live ? facilityCrowd(item.id, live, lang, proof) : stage && t !== undefined ? stageCrowd(stage.id, t, lang) : !stage && Object.keys(states).length ? areaCrowd(item.x, item.y, states, lang) : null; return crowd && <CrowdMeter crowd={crowd} lang={lang} dark={dark}/>; })()}
+    {onReport && facility && (
+      <div className="mt-2 rounded-md border border-current/15 p-2">
+        <div className="flex items-center justify-between gap-2 text-[11px]">
+          <span className={coolingDown ? "font-semibold text-[var(--color-neon)]" : "opacity-75"}>{coolingDown ? REPORT_UI.thanks[lang] : REPORT_UI.ask[lang]}</span>
+        </div>
+        <div className="mt-1.5 grid grid-cols-3 gap-1">
+          {(["S", "M", "L"] as const).map((lv) => (
+            <button key={lv} disabled={coolingDown} onClick={() => onReport(facility.id, lv)} className={`relative min-h-8 rounded border text-[11.5px] font-bold transition-colors disabled:opacity-40 ${dark ? "border-white/20 hover:bg-white/10" : "border-black/15 hover:bg-black/5"}`}>
+              <span className="absolute inset-x-2 bottom-0.5 h-0.5 rounded-full" style={{ background: lv === "S" ? "var(--color-ok)" : lv === "M" ? "var(--color-warn)" : "var(--color-crit)" }}/>
+              {REPORT_UI[lv][lang]}
+            </button>
+          ))}
+        </div>
+      </div>
+    )}
     {onHere && facility && <button onClick={() => onHere(hereId === facility.id ? null : facility.id)} className={`mt-2 min-h-10 w-full rounded-md border text-[13px] font-bold ${hereId === facility.id ? "border-transparent bg-[var(--color-neon)] text-[var(--color-on-neon)]" : dark ? "border-white/25" : "border-black/20"}`}>{hereId === facility.id ? HERE.on[lang] : HERE.set[lang]}</button>}
     {allowed && <p className="mt-1 text-[11.5px] opacity-80">{UI.tickets[lang]}: {allowed.map((t) => t.replace("UVIP_GOLDEN", "Ultra VIP + Golden Circle").replace("UVIP", "Ultra VIP").replace("GOLDEN", "Golden Circle")).join(", ")}</p>}
     {item.detail && <p className="mt-1.5 text-[11.5px] leading-snug opacity-80">{item.detail}</p>}
@@ -334,3 +353,10 @@ function InfoCard({ item, lang, dark, live, states, t, proof, onClose, venue, bo
 }
 
 const HERE = { set: { ro: "Sunt aici", en: "I'm here", bg: "Тук съм", hu: "Itt vagyok" }, on: { ro: "Ești aici · apasă ca să oprești", en: "You're here · tap to stop", bg: "Тук сте · докоснете за спиране", hu: "Itt vagy · koppints a leállításhoz" } } as const;
+const REPORT_UI = {
+  ask: L("Cât e coada aici?", "How's the line here?", "Каква е опашката тук?", "Mekkora itt a sor?"),
+  thanks: L("Mersi ✓", "Thanks ✓", "Благодаря ✓", "Köszi ✓"),
+  S: L("Mică", "Short", "Малка", "Rövid"),
+  M: L("Medie", "Medium", "Средна", "Közepes"),
+  L: L("Mare", "Long", "Голяма", "Hosszú"),
+} as const;

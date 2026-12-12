@@ -290,12 +290,40 @@ export interface WheelConfig {
   spinsPerDayCap: number;      // per device
   thresholds: [number, number]; // [5, 10] validated reports
   enabled: boolean;
+  codePrefix?: string;            // 2-8 uppercase alphanumeric chars, default "PLS"
+  codeLength?: number;            // 4-8 chars after prefix, default 4
+  maxCodesTotal?: number;         // total active codes cap (0 or omitted = unlimited)
+  codeGenerationEnabled?: boolean; // default true; organizers can pause new code issuance
 }
 
 export interface SpinResult {
   prizeId: string;
   token: string;  // short redeem code, e.g. "PLS-7KQ2"
   at: number;
+  redeemedAt?: number; // festival minute when organizer marked it claimed
+  revoked?: boolean;   // true if organizer cancelled an unclaimed code
+}
+
+export interface IssuedCode {
+  token: string;
+  prizeId: string;
+  prizeName: L10n;
+  deviceId?: string;
+  source: "spin" | "manual";
+  issuedAt: number;
+  redeemedAt?: number;
+  revoked?: boolean;
+}
+
+export interface CodeLookupResult {
+  status: "valid" | "redeemed" | "revoked" | "invalid";
+  code?: IssuedCode;
+}
+
+export interface CodeRedeemResult {
+  ok: boolean;
+  status: "redeemed_now" | "already_redeemed" | "revoked" | "invalid";
+  code?: IssuedCode;
 }
 
 // ───────────────────────── Plan B ─────────────────────────
@@ -388,6 +416,7 @@ export interface WorldSnapshot {
     loopsClosed: number;
   };
   wheel: WheelConfig;
+  wheelCodes?: IssuedCode[];
   planB?: PlanBResult;
   ab?: AbRun;
   /** Phone redirects the organizer sent that are still running. */
@@ -420,7 +449,18 @@ export interface PublicState {
   me: DeviceProfile;
   notices: { id: string; text: L10n; critical: boolean; at: number }[];
   /** Public prize odds only; never includes costs, budgets, or organizer controls. */
-  wheelOdds?: { prizeId: string; name: L10n; pct: number; available: boolean }[];
+  wheelOdds?: { prizeId: string; name: L10n; pct: number; available: boolean; remaining?: number | null }[];
+  /** Public wheel rules visible to participants: enabled flag, answer thresholds, daily spin cap, code rules. */
+  wheelMeta?: {
+    enabled: boolean;
+    thresholds: [number, number];
+    spinsPerDayCap: number;
+    codePrefix?: string;
+    codeGenerationEnabled?: boolean;
+    maxCodesTotal?: number;
+    codesIssued?: number;
+    codesRemaining?: number | null;
+  };
   /** This phone's own location sharing, shown back to the participant. */
   location?: { sharing: boolean; zoneId?: string; zoneSharing?: number; zoneSuppressed?: boolean; total?: number };
   /** Manual data mode: per-place readings from the organizer's entries (places without data are absent). */
@@ -456,7 +496,11 @@ export interface ClientToServer {
   "ops:planb:toggle": (p: { compensationId: string; enabled: boolean }) => void;
   "ops:planb:approve": (p: { messageIndex: number }) => void;
   "ops:planb:send": () => void;
-  "ops:wheel:update": (p: Partial<Pick<WheelConfig, "dailyBudgetLei" | "spinsPerDayCap" | "enabled">> & { prizes?: Pick<Prize, "id" | "weight" | "stock" | "unitCostLei" | "dailyCap">[] }) => void;
+  "ops:wheel:update": (p: Partial<Pick<WheelConfig, "dailyBudgetLei" | "spinsPerDayCap" | "enabled" | "thresholds" | "codePrefix" | "codeLength" | "maxCodesTotal" | "codeGenerationEnabled">> & { prizes?: Pick<Prize, "id" | "weight" | "stock" | "unitCostLei" | "dailyCap">[] }) => void;
+  "ops:wheel:lookup": (p: { token: string }, ack: (r: CodeLookupResult) => void) => void;
+  "ops:wheel:redeem": (p: { token: string }, ack: (r: CodeRedeemResult) => void) => void;
+  "ops:wheel:revoke": (p: { token: string }, ack: (r: { ok: boolean; code?: IssuedCode }) => void) => void;
+  "ops:wheel:issue": (p: { prizeId: string }, ack: (r: { ok: true; code: IssuedCode } | { ok: false; reason: string }) => void) => void;
   "ops:ab:run": (p: { kind: FacilityKind }) => void;
   "ops:demo": (a: DemoAction) => void;
   "ops:venue": (p: { venueId: VenueId }) => void; // switch the live layout (resets the world)

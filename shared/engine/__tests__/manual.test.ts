@@ -29,11 +29,14 @@ describe("manual data mode", () => {
   });
 
   it("rejects bad entries", () => {
-    const ok = { placeId: "wc_arena", min: 200, max: 500, t: 130 };
+    const ok = { placeId: "wc_arena", min: 50, max: 100, t: 130 };
     expect(validateEntry(ok, { now: 130, count: 0 })).toBeNull();
     expect(validateEntry({ ...ok, placeId: "nope" }, { now: 130, count: 0 })).toBe("unknown_place");
     expect(validateEntry({ ...ok, min: -1 }, { now: 130, count: 0 })).toBe("negative");
-    expect(validateEntry({ ...ok, min: 600 }, { now: 130, count: 0 })).toBe("min_over_max");
+    expect(validateEntry({ ...ok, min: 120 }, { now: 130, count: 0 })).toBe("min_over_max");
+    // WC Arena serves 7 people/min: more than 140 in line would be over 20 min
+    expect(validateEntry({ ...ok, max: 140 }, { now: 130, count: 0 })).toBeNull();
+    expect(validateEntry({ ...ok, max: 141 }, { now: 130, count: 0 })).toBe("too_many");
     expect(validateEntry({ ...ok, max: 10_000_000 }, { now: 130, count: 0 })).toBe("too_many");
     expect(validateEntry({ ...ok, t: 9999 }, { now: 130, count: 0 })).toBe("bad_time");
     expect(validateEntry({ ...ok, max: Number.NaN }, { now: 130, count: 0 })).toBe("not_a_number");
@@ -49,11 +52,14 @@ describe("manual data mode", () => {
   });
 
   it("turns a line into a wait range, and Golden Circle stays short", () => {
-    const state = { ...createManualState(), entries: [e("wc_arena", 100, 200, 500), e("gate_gc_w", 100, 60, 100)] };
+    const state = { ...createManualState(), entries: [e("wc_arena", 100, 70, 140), e("gate_gc_w", 100, 60, 100)] };
     const r = readAll(state, 120);
     // WC Arena: 14 cabins x 0.5 people/min = 7/min
-    expect(r.wc_arena!.wait).toMatchObject({ lo: 28.6, hi: 71.4 });
+    expect(r.wc_arena!.wait).toMatchObject({ lo: 10, mid: 15, hi: 20 });
     expect(r.wc_arena!.status).toBe("critical");
+    // an older scenario with a huge line is held at the realistic ceiling (~20 min)
+    const old = readAll({ ...createManualState(), entries: [e("wc_arena", 100, 200, 500)] }, 120);
+    expect(old.wc_arena!.wait!.hi).toBeLessThanOrEqual(20);
     expect(r.gate_gc_w!.wait!.hi).toBeLessThanOrEqual(5);
     // more cabins -> shorter wait
     const more = readAll({ ...state, units: { beach_please: { wc_arena: 28 } } }, 120);
@@ -150,5 +156,38 @@ describe("presumed cause", () => {
     m.entries.push({ id: "x", venueId: m.entries[0]!.venueId, placeId: "food_kfc", min: 40, max: 80, t: 100, source: "typed" });
     expect(presumedCause("food_kfc", m.entries, 120)?.kind).toBe("typed");
     expect(presumedCause("food_kfc", m.entries, 90)).toBeNull();
+  });
+});
+
+describe("realistic waits (Mihai: worst red case ~20 min)", () => {
+  it("no button, in any size, at any anchor, ever gives a wait over 20 min (Golden Circle / VIP over 5)", async () => {
+    const { setVenue } = await import("../../venue");
+    const { createManualState, eventEntries, manualPlaces, readAll, MAX_WAIT_MIN, ACCESS_MAX_WAIT_MIN } = await import("../manual");
+    for (const venue of ["beach_please", "nibiru"] as const) {
+      setVenue(venue);
+      const state = createManualState(); let i = 0;
+      // everything at once: the worst evening possible
+      for (const p of manualPlaces()) for (const kind of ["set_ended", "gates_open", "headliner_start"] as const) state.entries.push(...eventEntries({ kind, size: "big", anchorId: p.id, t: 150 }, state, () => "w" + i++, venue));
+      for (let t = 150; t <= 260; t += 2) for (const r of Object.values(readAll(state, t, venue))) {
+        if (!r.wait) continue;
+        const max = manualPlaces().find((p) => p.id === r.placeId)!.group === "access" ? ACCESS_MAX_WAIT_MIN : MAX_WAIT_MIN;
+        expect(r.wait.hi, `${venue} ${r.placeId} at ${t}`).toBeLessThanOrEqual(max);
+      }
+    }
+    setVenue("beach_please");
+  });
+
+  it("Big set ended is red but under 20 at the nearest toilets, Medium is not red, Small stays green", async () => {
+    const { createManualState, eventEntries, readAll } = await import("../manual");
+    const peakOf = (size: "small" | "medium" | "big") => {
+      const s = createManualState(); let i = 0;
+      s.entries.push(...eventEntries({ kind: "set_ended", size, anchorId: "stage:main", t: 200 }, s, () => "s" + i++));
+      return Object.values(readAll(s, 210)).filter((r) => r.wait);
+    };
+    const big = peakOf("big"), medium = peakOf("medium"), small = peakOf("small");
+    expect(Math.max(...big.map((r) => r.wait!.mid))).toBeGreaterThan(10);
+    expect(Math.max(...big.map((r) => r.wait!.hi))).toBeLessThanOrEqual(20);
+    expect(medium.some((r) => r.status === "critical")).toBe(false);
+    expect(small.every((r) => r.status === "ok")).toBe(true);
   });
 });

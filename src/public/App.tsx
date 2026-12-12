@@ -21,7 +21,10 @@ import type { PublicPulse } from "@/lib/usePublicPulse";
 import { getDeviceId, getStoredProfile } from "@/lib/device";
 import { enablePush } from "@/lib/push";
 import type { PlaceReading } from "@shared/engine/manual";
-import { rangeText, waitText } from "@/ui/map/crowd";
+import { peopleText, rangeText, waitText } from "@/ui/map/crowd";
+import { ReportButton, ReportSheet } from "@/ui/report/ReportSheet";
+import { manualPlaces } from "@shared/engine/manual";
+import { REPORTS_PER_SPIN } from "@shared/engine/crowdReports";
 
 const levels: QueueLevel[] = ["S", "M", "L"];
 const levelColor = { S: "var(--color-ok)", M: "var(--color-warn)", L: "var(--color-crit)" };
@@ -58,6 +61,7 @@ function PhoneApp({pulse}:{pulse:PublicPulse}) {
   const [cooldowns, setCooldowns] = useState<Record<string, number>>({});
   const [toast, setToast] = useState("");
   const [hereId, setHereId] = useState<string | null>(null);
+  const [reporting, setReporting] = useState(false);
   const [popup, setPopup] = useState<PublicPulse["recommendations"][number] | null>(null);
   const seenPopups = useRef(new Set<string>());
   const previousOutbox = useRef(pulse.outboxCount);
@@ -113,8 +117,16 @@ function PhoneApp({pulse}:{pulse:PublicPulse}) {
   const langCopy = copy[lang];
   const reputationIndex = me?.reputation === "nou" ? 0 : me?.reputation === "localnic" ? 1 : me?.reputation === "veteran" ? 2 : 3;
   const sortedFacilities = useMemo(() => [...FACILITIES].sort((a, b) => manual ? ((manual.places[b.id]?.wait?.mid ?? -1) - (manual.places[a.id]?.wait?.mid ?? -1)) : (state?.facilities.find((f) => f.id === b.id)?.waitMin ?? 0) - (state?.facilities.find((f) => f.id === a.id)?.waitMin ?? 0)), [state?.facilities, manual]);
-  const reports = me?.validatedReports ?? 0;
   const spins = me?.spinsAvailable ?? 0;
+  const lastSpins = useRef(spins);
+  useEffect(() => { if (spins > lastSpins.current && state?.myReports?.confirmed) { setToast(t(lang, "spinReady")); window.setTimeout(() => setToast(""), 2600); } lastSpins.current = spins; }, [spins]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** Report sheet: the place you said you're at, then places in your area, nearest first. */
+  const nearIds = useMemo(() => {
+    const all = manualPlaces(); const here = all.find((p) => p.id === hereId); const zone = here?.zoneId ?? state?.location?.zoneId;
+    const from = here ?? (zone ? all.find((p) => p.zoneId === zone) : undefined);
+    if (!from) return [];
+    return all.filter((p) => p.zoneId === from.zoneId || Math.hypot(p.x - from.x, p.y - from.y) < 120).sort((a, b) => Math.hypot(a.x - from.x, a.y - from.y) - Math.hypot(b.x - from.x, b.y - from.y)).map((p) => p.id);
+  }, [hereId, state?.location?.zoneId, pulse.venueId]); // eslint-disable-line react-hooks/exhaustive-deps
   const next = state?.nextWave;
   const nextSlot = state?.lineup.find((s) => s.id === next?.slotId);
 
@@ -149,7 +161,7 @@ function PhoneApp({pulse}:{pulse:PublicPulse}) {
   const statusLine = ((pulse.feed === "sim" && !previewing) || !pulse.connected || pulse.outboxCount > 0) && <div className={`flex items-center gap-2 text-xs ${!pulse.connected?"text-warn":"text-info"}`}>{pulse.connected?<Activity size={15}/>:<WifiOff size={15}/>} {pulse.outboxCount ? `${pulse.outboxCount} ${t(lang,"queued")}` : !pulse.connected ? t(lang,"offline") : t(lang,"sim")}</div>;
   const pickFacility = (id: string) => { setSelected(id); document.getElementById("pulse-map")?.scrollIntoView({behavior:reduce?"auto":"smooth",block:"start"}); };
 
-  return <div className="relative min-h-dvh overflow-x-clip bg-bg pb-[calc(20px+env(safe-area-inset-bottom))] text-ink">
+  return <div className="relative min-h-dvh overflow-x-clip bg-bg pb-[calc(88px+env(safe-area-inset-bottom))] text-ink">
     <div className="night-haze" aria-hidden/>
     {onWheel ? <div className="relative z-[1]"><div className="px-4 pt-[max(8px,env(safe-area-inset-top))] text-center text-[11px] font-medium text-muted">{t(lang,"strip")}</div><Wheel lang={lang} pulse={pulse} onOdds={() => setSheet("odds")}/></div> : <>
       <TopBar lang={lang} reputation={langCopy.reputation[reputationIndex]} onLanguage={()=>setSheet("language")}/>
@@ -158,7 +170,7 @@ function PhoneApp({pulse}:{pulse:PublicPulse}) {
         {statusLine && <div className="mb-3">{statusLine}</div>}
         {/* Phone: reward, map, queues, inbox in one column. Desktop: everything left, the map sticky on the right. */}
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] lg:gap-x-8">
-          <div className="min-w-0 lg:col-start-1">{manual ? <ManualIntro lang={lang} hereName={hereId ? FACILITIES.find(f=>f.id===hereId)?.name[lang] : undefined} onStop={()=>setHere(null)}/> : <RewardStrip lang={lang} spins={spins} reports={reports}/>}</div>
+          <div className="flex min-w-0 flex-col gap-3 lg:col-start-1"><RewardStrip lang={lang} spins={spins} filled={state?.myReports?.toward ?? 0} onReport={()=>setReporting(true)}/>{manual && hereId ? <ManualIntro lang={lang} hereName={FACILITIES.find(f=>f.id===hereId)?.name[lang]} onStop={()=>setHere(null)}/> : null}</div>
           <section className="panel min-w-0 overflow-hidden rounded-2xl border border-line lg:sticky lg:top-20 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:self-start">
             <div className="flex items-center justify-between px-4 pt-4"><h2 className="text-[17px] font-semibold">{t(lang,"map")}</h2>{previewing ? <span className="text-[11px] font-medium text-info">{t(lang,"preview")}</span> : <span className="flex items-center gap-1.5 text-[11px] font-medium text-neon"><i className="h-1.5 w-1.5 animate-live rounded-full bg-neon"/>live</span>}</div>
             <VenueSwitch pulse={pulse} lang={lang}/>
@@ -194,12 +206,14 @@ function PhoneApp({pulse}:{pulse:PublicPulse}) {
       <motion.article initial={reduce?false:{y:"-120%",rotateX:24,opacity:0}} animate={{y:0,rotateX:0,opacity:1}} style={{transformPerspective:900}} transition={{type:"spring",stiffness:300,damping:28}} className="relative mx-auto mt-12 w-full max-w-md rounded-2xl border border-white/10 bg-surface/75 p-4 shadow-2xl backdrop-blur-xl">
         {!reduce && !answered && <BorderBeam size={90} duration={5} colorFrom="var(--color-neon)" colorTo="var(--color-stage)" borderWidth={1.5}/>}
         <div className="flex items-center gap-2"><PulseMark size={24}/><span className="text-[12px] font-bold">Pulse</span><span className="text-xs text-muted">· {t(lang,"now")}</span><button aria-label={t(lang,"close")} onClick={()=>{setOverlay(false);pulse.dismissQuestion();}} className="ml-auto grid h-12 w-12 place-items-center rounded-full text-muted"><X size={18}/></button></div>
-        {!answered ? <><h2 className="mt-3 text-base font-bold">{t(lang,"questionTitle",{artist:pulse.question.triggeredBy?.artist ?? (LINEUP.find(s=>s.id==="m2")?.artist??"")})}</h2><p className="mt-1 text-sm leading-5 text-ink-2">{(pulse.question.ask ?? pulse.question.text)[lang]}</p><div className="mt-4 flex flex-col gap-2">{levels.map((level,i)=><motion.button whileTap={{scale:.96}} key={level} onClick={()=>answer(level)} className="group flex min-h-14 items-center justify-between rounded-xl border border-white/10 bg-white/5 px-4 text-left transition-colors hover:bg-white/10"><span className="font-bold">{[t(lang,"small"),t(lang,"medium"),t(lang,"large")][i]}</span><span className="text-xs text-muted">{[t(lang,"timeSmall"),t(lang,"timeMedium"),t(lang,"timeLarge")][i]}</span><span className="h-2.5 w-2.5 rounded-full transition-transform group-hover:scale-150" style={{background:levelColor[level],boxShadow:`0 0 12px ${levelColor[level]}`}}/></motion.button>)}</div><button onClick={()=>{setOverlay(false);pulse.dismissQuestion();}} className="mt-2 min-h-12 w-full text-sm text-muted">{t(lang,"unknown")}</button></> : <motion.div initial={{scale:.9,opacity:0}} animate={{scale:1,opacity:1}} className="py-8 text-center"><motion.div initial={reduce?false:{scale:0,rotate:-90}} animate={{scale:1,rotate:0}} transition={{type:"spring",stiffness:400,damping:18}} className="mx-auto grid h-14 w-14 place-items-center rounded-full text-on-neon" style={{background:levelColor[answerLevel??"S"],boxShadow:`0 0 32px -4px ${levelColor[answerLevel??"S"]}`}}><Check size={28}/></motion.div><p className="mt-3 text-base font-bold">{t(lang,"thankYou",{n:ackCount})}</p></motion.div>}
+        {!answered ? <><h2 className="mt-3 text-base font-bold">{pulse.question.triggeredBy ? t(lang,"questionTitle",{artist:pulse.question.triggeredBy.artist}) : t(lang,"confirmTitle")}</h2><p className="mt-1 text-sm leading-5 text-ink-2">{(pulse.question.ask ?? pulse.question.text)[lang]}</p><div className="mt-4 flex flex-col gap-2">{levels.map((level,i)=><motion.button whileTap={{scale:.96}} key={level} onClick={()=>answer(level)} className="group flex min-h-14 items-center justify-between rounded-xl border border-white/10 bg-white/5 px-4 text-left transition-colors hover:bg-white/10"><span className="font-bold">{[t(lang,"small"),t(lang,"medium"),t(lang,"large")][i]}</span><span className="text-xs text-muted">{[t(lang,"timeSmall"),t(lang,"timeMedium"),t(lang,"timeLarge")][i]}</span><span className="h-2.5 w-2.5 rounded-full transition-transform group-hover:scale-150" style={{background:levelColor[level],boxShadow:`0 0 12px ${levelColor[level]}`}}/></motion.button>)}</div><button onClick={()=>{setOverlay(false);pulse.dismissQuestion();}} className="mt-2 min-h-12 w-full text-sm text-muted">{t(lang,"unknown")}</button></> : <motion.div initial={{scale:.9,opacity:0}} animate={{scale:1,opacity:1}} className="py-8 text-center"><motion.div initial={reduce?false:{scale:0,rotate:-90}} animate={{scale:1,rotate:0}} transition={{type:"spring",stiffness:400,damping:18}} className="mx-auto grid h-14 w-14 place-items-center rounded-full text-on-neon" style={{background:levelColor[answerLevel??"S"],boxShadow:`0 0 32px -4px ${levelColor[answerLevel??"S"]}`}}><Check size={28}/></motion.div><p className="mt-3 text-base font-bold">{t(lang,"thankYou",{n:ackCount})}</p></motion.div>}
       </motion.article>
     </motion.div>}</AnimatePresence>, document.body)}
     <AnimatePresence>{sheet&&<Sheet key="sheet" title={sheet==="language"?t(lang,"language"):sheet==="odds"?t(lang,"odds"):sheet==="location"?(me?.consentLocation?t(lang,"locWhat"):t(lang,"locPromptTitle")):t(lang,"myData")} closeLabel={t(lang,"close")} onClose={()=>setSheet(null)}>
       {sheet==="location"?<LocationPrompt lang={lang} sharing={!!me?.consentLocation} onAllow={()=>setLocation(true)} onStop={()=>setLocation(false)} onClose={()=>setSheet(null)}/>:sheet==="language"?<div className="grid grid-cols-2 gap-2">{(Object.entries(langNames) as [Lang,string][]).map(([id,name])=><button key={id} onClick={()=>{setLang(id);pulse.updateProfile({lang:id});setSheet(null);}} className={`min-h-12 rounded-xl border px-3 text-left transition-colors ${lang===id?"border-neon bg-neon/10 text-neon":"border-line bg-surface-2 hover:border-line-strong"}`}>{name}<span className="ml-2 text-[11px] text-muted">{id}</span></button>)}</div>:sheet==="odds"?<><p className="mb-4 text-sm text-ink-2">{t(lang,"everySpin")}</p>{(state?.wheelOdds??[]).map(p=><div key={p.prizeId} className="flex items-center justify-between gap-3 border-b border-line py-3 text-sm"><span>{p.name[lang]}</span><span className="flex items-center gap-2"><span className="h-1 w-16 overflow-hidden rounded-full bg-surface-3"><i className="block h-full rounded-full bg-stage" style={{width:`${Math.min(100,p.pct*2)}%`}}/></span><span className="w-14 text-right font-mono text-muted">{p.pct.toFixed(2)}%</span></span></div>)}<p className="mt-3 text-xs text-muted">Odds reflect currently available prizes.</p></>:<><div className="rounded-xl border border-line bg-surface-2 p-4"><p className="text-[11px] font-semibold text-muted">{t(lang,"pseudonym")}</p><p className="mt-1 break-all font-mono text-sm">{me?.deviceId}</p><p className="mt-4 text-sm">{t(lang,"opsConsent")}: {me?.consentOps?"✓":"—"}</p><p className="mt-1 text-sm">{t(lang,"marketing")}: {me?.consentMarketing?"✓":"—"}</p><p className="mt-1 text-sm">{t(lang,"locData")}: {me?.consentLocation?`✓ ${ZONES.find(z=>z.id===state?.location?.zoneId)?.name[lang]??""}`:"—"}</p></div>{me?.consentLocation&&<button className="mt-3 min-h-12 w-full rounded-xl border border-line-strong text-ink-2 transition-colors hover:text-ink" onClick={()=>setLocation(false)}>{t(lang,"locStop")}</button>}<button className="mt-4 min-h-12 w-full rounded-xl border border-crit text-crit transition-colors hover:bg-crit/10" onClick={()=>{pulse.updateProfile({consentLocation:false});["pulse.deviceId","pulse.profile","pulse.closures","pulse.outbox","pulse.lang"].forEach(key=>localStorage.removeItem(key));window.location.reload();}}>{t(lang,"delete")}</button></>}
     </Sheet>}</AnimatePresence>
+    {!onWheel && <ReportButton lang={lang} onClick={()=>setReporting(true)} className="fixed bottom-[max(18px,calc(env(safe-area-inset-bottom)+10px))] right-4 z-30 h-14 px-5 text-[15px]"/>}
+    <AnimatePresence>{reporting&&<ReportSheet key="report" lang={lang} nearIds={nearIds} mine={state?.myReports} onSend={(placeId,kind)=>pulse.crowdReport(placeId,kind)} onClose={()=>setReporting(false)}/>}</AnimatePresence>
     <AnimatePresence>{popup&&<motion.div key="alt-popup" data-testid="alt-popup" initial={reduce?false:{opacity:0}} animate={{opacity:1}} exit={{opacity:0}} className="fixed inset-0 z-[70] flex items-end justify-center bg-black/60 p-3 pb-[max(16px,env(safe-area-inset-bottom))] backdrop-blur-sm sm:items-center" onClick={()=>setPopup(null)}>
       <motion.article initial={reduce?false:{y:40,scale:.97}} animate={{y:0,scale:1}} transition={{type:"spring",stiffness:380,damping:30}} onClick={(e)=>e.stopPropagation()} className="relative w-full max-w-md overflow-hidden rounded-2xl border border-neon/40 bg-surface p-5 shadow-2xl">
         {!reduce && <BorderBeam size={90} duration={5} colorFrom="var(--color-neon)" colorTo="var(--color-stage)" borderWidth={1.5}/>}
@@ -291,14 +305,14 @@ function Hero({lang,next,lineup,clockT}:{lang:Lang;next:PublicState["nextWave"]|
 }
 
 /** Progress to the next wheel spin, or the spin button once one is unlocked. */
-function RewardStrip({lang,spins,reports}:{lang:Lang;spins:number;reports:number}) {
-  const filled = reports % 5;
+function RewardStrip({lang,spins,filled,onReport}:{lang:Lang;spins:number;filled:number;onReport:()=>void}) {
+  const total = REPORTS_PER_SPIN;
   if (spins > 0) return <Link to="/p/roata" className="block"><ShimmerButton background="var(--color-neon)" shimmerColor="#ffffff" borderRadius="14px" className="min-h-14 w-full justify-between border-neon px-5 text-[16px] font-extrabold text-on-neon shadow-[0_0_32px_-8px_var(--color-neon)]"><span>{t(lang,"spin")}</span><Disc3 className="animate-[spin_3s_linear_infinite]"/></ShimmerButton></Link>;
-  return <section className="panel flex items-center gap-3 rounded-2xl border border-line px-4 py-3">
-    <span className="shrink-0 font-display text-[22px] leading-none">{filled}<span className="text-muted">/5</span></span>
-    <div className="flex min-w-12 flex-1 gap-1">{[0,1,2,3,4].map(i=><div key={i} className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-3"><motion.div className="h-full rounded-full bg-neon" initial={false} animate={{width: i<filled ? "100%" : "0%"}} transition={{type:"spring",stiffness:200,damping:24,delay:i*.04}}/></div>)}</div>
-    <span className="shrink-0 whitespace-nowrap text-[12px] text-ink-2">{t(lang,"spinLeftShort",{n:Math.max(0,5-filled)})}</span>
-  </section>;
+  return <button type="button" data-testid="reward-strip" onClick={onReport} className="panel flex w-full items-center gap-3 rounded-2xl border border-line px-4 py-3 text-left transition-colors hover:border-neon/40">
+    <span className="shrink-0 font-display text-[22px] leading-none">{filled}<span className="text-muted">/{total}</span></span>
+    <div className="flex min-w-12 flex-1 gap-1">{Array.from({length:total},(_,i)=>i).map(i=><div key={i} className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-3"><motion.div className="h-full rounded-full bg-neon" initial={false} animate={{width: i<filled ? "100%" : "0%"}} transition={{type:"spring",stiffness:200,damping:24,delay:i*.04}}/></div>)}</div>
+    <span className="shrink-0 whitespace-nowrap text-[12px] text-ink-2">{t(lang,"spinLeftShort",{n:Math.max(0,total-filled)})}</span>
+  </button>;
 }
 
 /** One queue: tap the name to find it on the map; tap Mică/Medie/Mare to report. */
@@ -439,7 +453,7 @@ function ManualQueues({lang,places,order,onPick}:{lang:Lang;places:Record<string
     {!withData.length && <div className="rounded-xl border border-dashed border-line-strong p-4 text-sm text-muted">{MANUAL_T.more[lang]}</div>}
     {withData.map((id) => { const f = FACILITIES.find((x) => x.id === id)!; const r = places[id]!; return <button key={id} data-testid="manual-queue" onClick={() => onPick(id)} className="panel flex w-full items-center gap-3 rounded-xl border border-line p-3 text-left">
       <i className="h-10 w-1.5 shrink-0 rounded-full" style={{background:color(r.status)}}/>
-      <span className="min-w-0 flex-1"><span className="block truncate text-[14.5px] font-semibold">{f.name[lang]}</span><span className="block truncate text-[12px] text-muted">{rangeText(r.min, r.max, lang)} {MANUAL_T.inLine[lang]}</span></span>
+      <span className="min-w-0 flex-1"><span className="block truncate text-[14.5px] font-semibold">{f.name[lang]}</span><span className="block truncate text-[12px] text-muted">{peopleText(r, lang, MANUAL_T.inLine[lang])}</span></span>
       <span className="shrink-0 font-mono text-[14px] font-bold" style={{color:color(r.status)}}>{waitText(r.wait!)}</span>
     </button>; })}
     {without.length > 0 && <MoreQueues lang={lang} count={order.length}>{without.map((id) => { const f = FACILITIES.find((x) => x.id === id)!; return <button key={id} onClick={() => onPick(id)} className="flex w-full items-center gap-3 rounded-lg bg-surface-2/70 p-3 text-left text-xs hover:bg-surface-3"><i className="h-2 w-2 rounded-full bg-line-strong"/><span className="min-w-0 flex-1 truncate">{f.name[lang]}</span><span className="text-muted">{MANUAL_T.noData[lang]}</span></button>; })}</MoreQueues>}

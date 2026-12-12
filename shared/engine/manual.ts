@@ -41,11 +41,16 @@ export interface PlaceReading {
   /** queue places only, minutes */
   wait?: { lo: number; mid: number; hi: number };
   status: FacilityStatus;
-  /** what the value at this minute is built from */
-  source: ManualSource | "mixed";
+  /** what the value at this minute is built from ("reports" = only Waze-style reports, no entered data) */
+  source: ManualSource | "mixed" | "reports";
   trend: "up" | "down" | "flat";
   /** minute of the last entry at or before now */
   lastT: number;
+  /** source "reports": how many people reported (there is no headcount then) */
+  reports?: number;
+  /** source "reports": what most people reported, and whether staff/data/others confirmed it */
+  reported?: import("./crowdReports").ReportKind;
+  confirmed?: boolean;
   /** a later entry exists (e.g. a button forecast still playing out) */
   upcoming: boolean;
 }
@@ -87,17 +92,21 @@ export interface ManualPlace {
 export type PlaceGroup = "stage" | "gate" | "access" | "toilet" | "bar" | "food" | "shop" | "topup";
 export const GROUP_ORDER: PlaceGroup[] = ["stage", "gate", "access", "toilet", "food", "shop", "bar", "topup"];
 
-const CHIPS: Record<Exclude<PlaceGroup, "stage">, [number, number][]> = {
-  gate: [[0, 200], [200, 500], [500, 1000], [1000, 3000], [3000, 5000]],
-  // Golden Circle / VIP: lines are short (Mihai: at most ~5 min)
-  access: [[0, 10], [10, 30], [30, 60], [60, 100]],
-  toilet: [[0, 20], [20, 50], [50, 100], [100, 200], [200, 400]],
-  bar: [[0, 20], [20, 50], [50, 100], [100, 200], [200, 500]],
-  food: [[0, 20], [20, 50], [50, 100], [100, 200], [200, 500]],
-  shop: [[0, 20], [20, 50], [50, 100], [100, 200], [200, 500]],
-  topup: [[0, 10], [10, 30], [30, 60], [60, 150]],
-};
-const CAP: Record<Exclude<PlaceGroup, "stage">, number> = { gate: 20000, access: 2000, toilet: 3000, bar: 3000, food: 3000, shop: 3000, topup: 2000 };
+/**
+ * Realistic ceiling (Mihai, 2026-12-12): even in the worst red case a festival line is about 20 min,
+ * Golden Circle / VIP at most ~5 min. A place never takes more people in line than it serves in that time.
+ */
+export const MAX_WAIT_MIN = 20;
+export const ACCESS_MAX_WAIT_MIN = 5;
+export const maxWaitFor = (group: PlaceGroup) => group === "access" ? ACCESS_MAX_WAIT_MIN : MAX_WAIT_MIN;
+const nice = (x: number) => x >= 200 ? Math.round(x / 50) * 50 : x >= 50 ? Math.round(x / 10) * 10 : Math.round(x / 5) * 5;
+/** quick-pick ranges as shares of the place's ceiling: calm, short, medium, long, worst */
+function queueChips(cap: number): [number, number][] {
+  const steps = [0, 0.15, 0.35, 0.6, 0.85, 1].map((k) => k === 1 ? cap : nice(cap * k));
+  const out: [number, number][] = [];
+  for (let i = 0; i + 1 < steps.length; i++) if (steps[i + 1]! > steps[i]!) out.push([steps[i]!, steps[i + 1]!]);
+  return out;
+}
 
 export const groupOf = (f: Facility): PlaceGroup => f.kind === "gate" ? (f.ticketsAllowed ? "access" : "gate") : f.kind as PlaceGroup;
 
@@ -111,7 +120,7 @@ function stageChips(capacity: number): [number, number][] {
 /** Every place the organizer can enter data for, in the current venue. Parking and Fast Lane are left out. */
 export function manualPlaces(): ManualPlace[] {
   const stages = STAGES.map((s): ManualPlace => ({ id: STAGE_PREFIX + s.id, name: s.name, group: "stage", measure: "crowd", x: s.x, y: s.y, zoneId: s.zoneId, cap: Math.round(s.capacity * 1.2), chips: stageChips(s.capacity), capacity: s.capacity }));
-  const facilities = FACILITIES.map((f): ManualPlace => { const g = groupOf(f) as Exclude<PlaceGroup, "stage">; return { id: f.id, name: f.short, group: g, measure: "queue", x: f.x, y: f.y, zoneId: f.zoneId, cap: CAP[g], chips: CHIPS[g], facility: f }; });
+  const facilities = FACILITIES.map((f): ManualPlace => { const g = groupOf(f) as Exclude<PlaceGroup, "stage">; const cap = Math.floor(f.servers * f.serviceRatePerServer * maxWaitFor(g)); return { id: f.id, name: f.short, group: g, measure: "queue", x: f.x, y: f.y, zoneId: f.zoneId, cap, chips: queueChips(cap), facility: f }; });
   return [...stages, ...facilities];
 }
 export const placeById = (id: string) => manualPlaces().find((p) => p.id === id);
@@ -170,7 +179,8 @@ export function unitsFor(place: ManualPlace, units: Record<string, number>): num
 export function throughput(place: ManualPlace, units: Record<string, number>): number {
   return unitsFor(place, units) * (place.facility?.serviceRatePerServer ?? 1);
 }
-export const statusForWaitMin = (w: number): FacilityStatus => w < 5 ? "ok" : w <= 15 ? "busy" : "critical";
+/** colours for a 0-20 min world: green under 5, yellow 5-10, red over 10 (worst ~20) */
+export const statusForWaitMin = (w: number): FacilityStatus => w < 5 ? "ok" : w <= 10 ? "busy" : "critical";
 /** stage fullness thresholds (share of capacity) mapped to the same three colours */
 export const statusForCrowd = (people: number, capacity: number): FacilityStatus => people / capacity < 0.6 ? "ok" : people / capacity <= 0.9 ? "busy" : "critical";
 
@@ -197,9 +207,13 @@ export function readPlace(place: ManualPlace, entries: ManualEntry[], t: number,
   const trend = mid > prevMid * 1.08 + 2 ? "up" : mid < prevMid * 0.92 - 2 ? "down" : "flat";
   if (place.measure === "crowd") return { placeId: place.id, measure: "crowd", min: v.min, max: v.max, mid, status: statusForCrowd(mid, place.capacity ?? 1), source: v.source, trend, lastT: v.lastT, upcoming: v.upcoming };
   const rate = throughput(place, units);
+  // never more people in line than the place serves in MAX_WAIT_MIN (also keeps older saved scenarios realistic)
+  const ceil = Math.floor(rate * maxWaitFor(place.group));
+  if (v.max > ceil) { v.min = Math.min(v.min, ceil); v.max = ceil; }
+  const midQ = Math.round((v.min + v.max) / 2);
   const round = (x: number) => Math.round(x * 10) / 10;
-  const wait = { lo: round(v.min / rate), mid: round(mid / rate), hi: round(v.max / rate) };
-  return { placeId: place.id, measure: "queue", min: v.min, max: v.max, mid, wait, status: statusForWaitMin(wait.mid), source: v.source, trend, lastT: v.lastT, upcoming: v.upcoming };
+  const wait = { lo: round(v.min / rate), mid: round(midQ / rate), hi: round(v.max / rate) };
+  return { placeId: place.id, measure: "queue", min: v.min, max: v.max, mid: midQ, wait, status: statusForWaitMin(wait.mid), source: v.source, trend, lastT: v.lastT, upcoming: v.upcoming };
 }
 
 export function readAll(state: ManualState, t: number, venueId: VenueId = VENUE_ID): Record<string, PlaceReading> {
@@ -252,12 +266,13 @@ export const EVENT_PEOPLE: Record<EventKind, Record<EventSize, [number, number]>
   headliner_start: { small: [2000, 5000], medium: [5000, 15000], big: [20000, 40000] },
 };
 /** Estimates: share of the people the event moves who end up in each kind of line at its peak, split over the nearest N places. */
+// tuned so Big peaks at ~12-20 min at the nearest toilets, Medium ~5-10 (yellow), Small stays green
 const SET_ENDED_SHARE: { group: PlaceGroup; share: number; nearest: number }[] = [
-  { group: "toilet", share: 0.02, nearest: 3 },
-  { group: "bar", share: 0.015, nearest: 3 },
-  { group: "food", share: 0.008, nearest: 2 },
-  { group: "shop", share: 0.004, nearest: 1 },
-  { group: "topup", share: 0.004, nearest: 1 },
+  { group: "toilet", share: 0.009, nearest: 3 },
+  { group: "bar", share: 0.008, nearest: 3 },
+  { group: "food", share: 0.004, nearest: 2 },
+  { group: "shop", share: 0.003, nearest: 1 },
+  { group: "topup", share: 0.002, nearest: 1 },
 ];
 /** minutes after the press -> share of the peak (queues build, peak, drain) */
 const QUEUE_SHAPE: Record<EventKind, [number, number][]> = {
@@ -315,7 +330,7 @@ export function eventEntries(input: EventInput, state: ManualState, ids: () => s
     // the set plays out and ends by itself: the full crowd spreads to toilets, bars and food (Mihai: ~1 h after it starts)
     setEnds(input.t + HEADLINER_SET_MIN, full0, full1);
   } else if (input.kind === "gates_open" && (anchor.group === "gate" || anchor.group === "access")) {
-    wave(anchor, pMin * 0.25, pMax * 0.25);
+    wave(anchor, pMin * 0.1, pMax * 0.1);
     // the Golden Circle / VIP accesses fill a little too (short lines, Mihai: at most ~5 min)
     if (anchor.group === "gate") for (const p of manualPlaces().filter((x) => x.group === "access")) wave(p, pMin * 0.006, pMax * 0.006);
   } else return [];

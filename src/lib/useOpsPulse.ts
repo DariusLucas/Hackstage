@@ -3,6 +3,7 @@ import type { DemoAction, FacilityKind, PlanBScenario, PostEventReport, WheelCon
 import { VENUE_ID, setVenue as setVenueLocal } from "../../shared/venue";
 import { createWorld } from "../../shared/engine";
 import type { EventKind, EventSize, ManualEntry } from "../../shared/engine/manual";
+import type { ReportKind } from "../../shared/engine/crowdReports";
 import type { World } from "../../shared/engine";
 import { getSocket } from "./socket";
 import { makeStore } from "./store";
@@ -29,6 +30,13 @@ export interface OpsPulse {
     event(input: { kind: EventKind; size: EventSize; anchorId: string; t?: number }): Promise<{ ok: boolean; count?: number; groupId?: string; error?: string }>;
     setMode(on: boolean): void;
     importData(data: { entries: Omit<ManualEntry, "id" | "venueId">[]; units?: Record<string, number> }): Promise<{ ok: boolean; count?: number }>;
+  };
+  /** Waze-style reports: staff report from /ops, and confirm or dismiss what phones report. */
+  crowd: {
+    report(placeId: string, kind: ReportKind): Promise<{ ok: boolean; error?: string; waitSec?: number }>;
+    review(id: string, ok: boolean): void;
+    /** confirm or dismiss every pending report in one place + kind group */
+    reviewGroup(placeId: string, kind: ReportKind, ok: boolean): void;
   };
 }
 
@@ -112,6 +120,11 @@ export function useOpsPulse(): OpsPulse {
       event: input => isSim() ? Promise.resolve({ ok: false, error: "offline" }) : ack<{ ok: boolean; count?: number; groupId?: string; error?: string }>("ops:manual:event", input, { ok: false, error: "offline" }),
       setMode: on => { if (!isSim()) raw("ops:manual:mode", { on }); },
       importData: data => isSim() ? Promise.resolve({ ok: false }) : ack<{ ok: boolean; count?: number }>("ops:manual:import", data, { ok: false }),
+    },
+    crowd: {
+      report: (placeId, kind) => isSim() ? Promise.resolve({ ok: false, error: "offline" }) : ack<{ ok: boolean; error?: string; waitSec?: number }>("crowd:report", { placeId, kind }, { ok: false, error: "offline" }),
+      review: (id, ok) => { if (!isSim()) raw("ops:crowd:review", { id, ok }); },
+      reviewGroup: (placeId, kind, ok) => { if (!isSim()) raw("ops:crowd:reviewGroup", { placeId, kind, ok }); },
     },
     report: async () => { if (isSim()) return sim?.reportSummary() as PostEventReport; const r = await fetch("/api/report"); return await r.json() as PostEventReport; },
   };

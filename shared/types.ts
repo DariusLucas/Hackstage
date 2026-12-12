@@ -396,6 +396,10 @@ export interface WorldSnapshot {
   density?: LocationDensity;
   /** Manual data mode (MVP): the organizer's own entries and what they add up to. */
   manual?: import("./engine/manual").ManualView;
+  /** Waze-style reports from phones and staff, newest first (no device ids). */
+  crowdReports?: import("./engine/crowdReports").OpsReport[];
+  /** Same reports grouped per place and kind, most people first. */
+  crowdGroups?: import("./engine/crowdReports").ReportGroup[];
   /** Last 120 fest-min, one sample per fest-min (oldest first). Seeds ops charts/sparklines. */
   series?: SeriesSample[];
 }
@@ -425,6 +429,8 @@ export interface PublicState {
   location?: { sharing: boolean; zoneId?: string; zoneSharing?: number; zoneSuppressed?: boolean; total?: number };
   /** Manual data mode: per-place readings from the organizer's entries (places without data are absent). */
   manual?: { on: true; places: Record<string, import("./engine/manual").PlaceReading> };
+  /** Waze-style reports this phone sent, and progress to the next spin. */
+  myReports?: import("./engine/crowdReports").MyReports;
 }
 
 // ───────────────────────── socket.io event map ─────────────────────────

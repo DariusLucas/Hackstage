@@ -97,7 +97,7 @@ const sharedFacilities = (essenceOrCentral: string): Facility[] => [
 ];
 
 const beachPleaseFacilities: Facility[] = [
-  ...sharedFacilities("Essence Stage"),
+  ...sharedFacilities("Essence Stage").filter((f) => f.id !== "bar_fool"),
   // Golden Circle: both areas in front of the Beach, Please! Stage, entered from the stage sides
   build({ id: "gate_gc_w", kind: "gate", short: "Golden Circle V", place: P("accesul Golden Circle Vest", "the Golden Circle West entrance", "входа Golden Circle Запад", "Golden Circle nyugati bejárat"), name: L("Acces Golden Circle Vest", "Golden Circle access (West)", "Достъп Golden Circle (Запад)", "Golden Circle bejárat (Nyugat)"), x: 878, y: 770, zoneId: "west", servers: 4, serviceRatePerServer: 5, hasPassiveSensor: true, ticketsAllowed: GOLDEN_TICKETS, estimated: true }),
   build({ id: "gate_gc_e", kind: "gate", short: "Golden Circle E", place: P("accesul Golden Circle Est", "the Golden Circle East entrance", "входа Golden Circle Изток", "Golden Circle keleti bejárat"), name: L("Acces Golden Circle Est", "Golden Circle access (East)", "Достъп Golden Circle (Изток)", "Golden Circle bejárat (Kelet)"), x: 1178, y: 770, zoneId: "west", servers: 4, serviceRatePerServer: 5, hasPassiveSensor: true, ticketsAllowed: GOLDEN_TICKETS, estimated: true }),
@@ -273,7 +273,7 @@ const beachPleaseStages: Stage[] = [
   { id: "main", code: "A", name: "Beach, Please! Stage", x: 1028, y: 812, capacity: 60000, zoneId: "west" },
   { id: "second", code: "B", name: "Essence Stage", x: 1667, y: 348, capacity: 15000, zoneId: "north" },
   { id: "third", code: "C", name: "Nibiru Arena", x: 1347, y: 840, capacity: 10000, zoneId: "east" },
-  { id: "fool", code: "D", name: "The Fool Stand-Up Comedy", x: 1532, y: 672, capacity: 600, zoneId: "center" },
+  // The Fool Stand-Up Comedy is NIBIRU only (Mihai, 2026-12-12)
 ];
 /** Beach, Please! 2027: the five confirmed headliners (Nov 2026) + real Beach, Please! 2026 acts on the other slots. */
 const beachPleaseLineup: LineupSlot[] = [

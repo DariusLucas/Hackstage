@@ -398,6 +398,8 @@ export interface WorldSnapshot {
   manual?: import("./engine/manual").ManualView;
   /** Waze-style reports from phones and staff, newest first (no device ids). */
   crowdReports?: import("./engine/crowdReports").OpsReport[];
+  /** Same reports grouped per place and kind, most people first. */
+  crowdGroups?: import("./engine/crowdReports").ReportGroup[];
   /** Last 120 fest-min, one sample per fest-min (oldest first). Seeds ops charts/sparklines. */
   series?: SeriesSample[];
 }

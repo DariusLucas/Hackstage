@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addReport, agrees, canReport, createCrowdReports, evaluate, myReports, review, withReports, type PlaceEstimate } from "../crowdReports";
+import { addReport, aggregate, agrees, canReport, createCrowdReports, evaluate, myReports, review, withReports, type PlaceEstimate } from "../crowdReports";
 import { FACILITIES, VENUE_ID } from "../../venue";
 
 const place = FACILITIES.find((f) => f.kind === "toilet")!.id;
@@ -89,5 +89,20 @@ describe("crowd reports", () => {
     expect(out[place]?.source).toBe("reports");
     expect(out[place]?.wait?.mid).toBe(25);
     expect(withReports({}, s, 130, VENUE_ID)[place]).toBeUndefined();
+  });
+});
+
+describe("aggregate", () => {
+  it("counts different people per place and kind, button and push apart, most first", () => {
+    const s = createCrowdReports();
+    add(s, "a", place, "queue_m", 100);
+    addReport(s, { id: "p1", venueId: VENUE_ID, deviceId: "b", staff: false, placeId: place, kind: "queue_m", t: 101, via: "push" });
+    addReport(s, { id: "p2", venueId: VENUE_ID, deviceId: "c", staff: false, placeId: place, kind: "queue_m", t: 102, via: "push" });
+    add(s, "a", place, "queue_m", 103); // same person again: counted once
+    add(s, "d", other, "closed", 104);
+    const g = aggregate(s, VENUE_ID, 105);
+    expect(g[0]).toMatchObject({ placeId: place, kind: "queue_m", people: 3, viaButton: 1, viaPush: 2 });
+    expect(g[1]).toMatchObject({ placeId: other, people: 1 });
+    expect(aggregate(s, VENUE_ID, 200)).toEqual([]);
   });
 });

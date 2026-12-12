@@ -27,6 +27,8 @@ export interface CrowdReport {
   deviceId: string;
   /** made by an organizer from /ops */
   staff: boolean;
+  /** "push": an answer to a "can you confirm?" notification, not a tap on the Report button */
+  via?: "button" | "push";
   /** manual place id: facility id or `stage:<id>` */
   placeId: string;
   kind: ReportKind;
@@ -179,4 +181,26 @@ export function withReports(places: Record<string, PlaceReading>, state: CrowdRe
     out[p.id] = { placeId: p.id, measure: "queue", min: people, max: people, mid: people, wait: { lo: w, mid: w, hi: w }, status: statusForWaitMin(w), source: "reports", trend: "flat", lastT, upcoming: false };
   }
   return out;
+}
+
+/**
+ * Ops aggregate: how many different people said the same thing about the same place in the last `windowMin`
+ * festival minutes, from the Report button and from push confirmations. Highest count first.
+ */
+export interface ReportGroup { placeId: string; kind: ReportKind; people: number; viaButton: number; viaPush: number; staff: number; confirmed: boolean; lastT: number }
+export function aggregate(state: CrowdReportState, venueId: VenueId, t: number, windowMin = 30): ReportGroup[] {
+  const groups = new Map<string, { g: ReportGroup; who: Set<string> }>();
+  for (const r of state.reports) {
+    if (r.venueId !== venueId || r.status === "dismissed" || t - r.t > windowMin || r.t > t + 1) continue;
+    const key = `${r.placeId}|${r.kind}`;
+    const x = groups.get(key) ?? { g: { placeId: r.placeId, kind: r.kind, people: 0, viaButton: 0, viaPush: 0, staff: 0, confirmed: false, lastT: r.t }, who: new Set<string>() };
+    groups.set(key, x);
+    x.g.lastT = Math.max(x.g.lastT, r.t);
+    if (r.status === "confirmed") x.g.confirmed = true;
+    if (x.who.has(r.deviceId)) continue;
+    x.who.add(r.deviceId);
+    x.g.people++;
+    if (r.staff) x.g.staff++; else if (r.via === "push") x.g.viaPush++; else x.g.viaButton++;
+  }
+  return [...groups.values()].map((x) => x.g).sort((a, b) => b.people - a.people || b.lastT - a.lastT);
 }

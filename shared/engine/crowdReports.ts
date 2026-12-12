@@ -54,7 +54,9 @@ export const SAME_PLACE_MIN = 10;
 /** Same phone, any place: at least this many real seconds between reports. */
 export const COOLDOWN_SEC = 20;
 export const REPORTS_PER_SPIN = 3;
-const KEEP_MIN = 120;
+/** Reports are kept for the whole evening (the Raport needs them), up to MAX_REPORTS. */
+const KEEP_MIN = 24 * 60;
+export const MAX_REPORTS = 20000;
 
 export const createCrowdReports = (): CrowdReportState => ({ reports: [], confirmed: {} });
 export const levelOfKind = (k: ReportKind): QueueLevel | undefined => k === "queue_s" ? "S" : k === "queue_m" ? "M" : k === "queue_l" ? "L" : undefined;
@@ -96,6 +98,7 @@ const matches = (a: CrowdReport, b: CrowdReport) => (b.staff || isQueueKind(a.ki
 export function evaluate(state: CrowdReportState, t: number, venueId: VenueId, estimate: (placeId: string) => PlaceEstimate | undefined): Record<string, number> {
   const spins: Record<string, number> = {};
   state.reports = state.reports.filter((r) => t - r.t < KEEP_MIN || r.t > t);
+  if (state.reports.length > MAX_REPORTS) state.reports = state.reports.slice(-MAX_REPORTS);
   for (const r of state.reports) {
     if (r.status !== "pending" || r.venueId !== venueId) continue;
     const level = levelOfKind(r.kind);
@@ -229,4 +232,14 @@ export function reviewGroup(state: CrowdReportState, venueId: VenueId, placeId: 
     if (res?.spins) spins[res.deviceId] = (spins[res.deviceId] ?? 0) + res.spins;
   }
   return spins;
+}
+
+/** Every report at this venue for the Raport. Device ids are replaced by a number that only means "same phone" inside this list. */
+export function raportRows(state: CrowdReportState, venueId: VenueId): import("./raportStats").RaportReportRow[] {
+  const phones = new Map<string, number>();
+  return state.reports.filter((r) => r.venueId === venueId).map((r) => {
+    let phone = phones.get(r.deviceId);
+    if (phone === undefined) { phone = phones.size; phones.set(r.deviceId, phone); }
+    return { phone, staff: r.staff, placeId: r.placeId, kind: r.kind, t: r.t, status: r.status, by: r.confirmedBy };
+  });
 }

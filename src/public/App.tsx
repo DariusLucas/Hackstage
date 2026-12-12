@@ -258,7 +258,7 @@ function Hero({lang,next,lineup,clockT}:{lang:Lang;next:PublicState["nextWave"]|
         <p className="max-w-sm text-[14px] leading-relaxed text-ink-2">{ended ? t(lang,"endedHint") : t(lang,"waveHint")}</p>
         {ended
           ? <span className="font-mono text-[15px] font-semibold text-neon">{t(lang,"endedAgo",{n:Math.max(1,Math.floor(Math.abs(next?.inMin ?? 0)))}).toLowerCase()}</span>
-          : <div className="text-right"><span className="block text-[12px] text-muted">{t(lang,"ends")}</span><strong className="font-mono text-[34px] font-semibold leading-none text-neon [text-shadow:0_0_24px_rgb(0_255_0_/_.35)]">{mm}:{ss}</strong></div>}
+          : <div className="ml-auto text-right"><span className="block text-[12px] text-muted">{t(lang,"ends")}</span><strong className="font-mono text-[34px] font-semibold leading-none text-neon [text-shadow:0_0_24px_rgb(0_255_0_/_.35)]">{mm}:{ss}</strong></div>}
       </div>
     </motion.div>
     {upcoming.length > 1 && <div className="relative mt-8 border-y border-line bg-bg/40 backdrop-blur-sm lg:mt-12">

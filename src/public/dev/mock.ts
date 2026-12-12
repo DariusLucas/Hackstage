@@ -1,3 +1,4 @@
+import { uuid } from "@/lib/uuid";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { FACILITIES, LINEUP, VENUE_ID, setVenue } from "@shared/venue";
 import type { VenueId } from "@shared/types";
@@ -22,8 +23,8 @@ const prizeList: Prize[] = [
 
 const defaultProfile = (): DeviceProfile => {
   const saved = localStorage.getItem("pulse.profile");
-  try { if (saved) return { ...JSON.parse(saved), deviceId: localStorage.getItem("pulse.deviceId") || crypto.randomUUID() }; } catch { /* start with a clean demo profile */ }
-  return { deviceId: localStorage.getItem("pulse.deviceId") || crypto.randomUUID(), lang: "ro", ticket: "GA", zoneId: "center", consentOps: false, consentMarketing: false, validatedReports: 0, totalReports: 0, spinsAvailable: 0, spinsUsedToday: 0, questionsToday: 0, reputation: "nou", prizes: [] };
+  try { if (saved) return { ...JSON.parse(saved), deviceId: localStorage.getItem("pulse.deviceId") || uuid() }; } catch { /* start with a clean demo profile */ }
+  return { deviceId: localStorage.getItem("pulse.deviceId") || uuid(), lang: "ro", ticket: "GA", zoneId: "center", consentOps: false, consentMarketing: false, validatedReports: 0, totalReports: 0, spinsAvailable: 0, spinsUsedToday: 0, questionsToday: 0, reputation: "nou", prizes: [] };
 };
 const facilityWaits = [4, 7, 11, 3, 18, 9, 5, 6, 2, 8, 12, 4];
 const sampleState = (me: DeviceProfile): PublicState => ({

@@ -1,5 +1,5 @@
 /** Collision-free layout for short text labels hanging off vertical markers (e.g. artist names on a time axis). */
-export const LABEL_CHAR_W = 6.5; // approx. px per character of 11px mono text
+export const LABEL_CHAR_W = 7.4; // approx. px per character of 11px mono text
 
 export type LabelInput = { key: string; x: number; text: string };
 export type PlacedLabel = { key: string; x: number; row: number; text: string; full: string; anchor: "start" | "end"; truncated: boolean };
@@ -19,7 +19,7 @@ const overlaps = (a: Slot, lo: number, hi: number, gap: number) => a.a < hi + ga
  * When no row is free, earlier labels are truncated with an ellipsis; `full` always keeps the original for a <title>.
  */
 export function layoutLabels(items: LabelInput[], opts: { width: number; rows?: number; gap?: number; pad?: number }): PlacedLabel[] {
-  const rows = opts.rows ?? 3, gap = opts.gap ?? 8, pad = opts.pad ?? 4;
+  const rows = opts.rows ?? 3, gap = opts.gap ?? 12, pad = opts.pad ?? 4;
   const placed: Slot[] = [];
   for (const item of [...items].sort((p, q) => p.x - q.x)) {
     let w = textWidth(item.text);

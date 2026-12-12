@@ -39,6 +39,14 @@ function scatter(seed: number, line: [number, number][], spacing: number, jitter
 const pts = (p: [number, number][]) => p.map(([x, y]) => `${x},${y}`).join(" ");
 
 const SITE: [number, number][] = [[790, 250], [850, 214], [960, 204], [1050, 214], [1200, 262], [1300, 284], [1450, 270], [1600, 262], [1700, 268], [1790, 292], [1842, 332], [1848, 480], [1836, 565], [1812, 660], [1795, 760], [1802, 860], [1812, 960], [1790, 1000], [1500, 1006], [1200, 996], [1000, 1002], [840, 996], [796, 960], [788, 600]];
+const SAND_EDGE = "M1856 0 C1880 200 1846 420 1878 620 C1900 780 1872 900 1890 1050";
+const SEA_EDGE = "M1902 0 C1926 200 1892 420 1922 620 C1944 780 1914 900 1934 1050";
+/** Soft edge: a stack of translucent round-joined strokes that fades a shape's colour out over `width` units. */
+function feather(d: string, color: string, width: number, steps = 14) {
+  return <g fill="none" stroke={color} strokeLinejoin="round" strokeLinecap="round" pointerEvents="none">
+    {Array.from({ length: steps }, (_, i) => <path key={i} d={d} strokeWidth={width * (steps - i) / steps} strokeOpacity={0.085}/>)}
+  </g>;
+}
 const PARK: [number, number][] = [[804, 486], [1000, 478], [1212, 486], [1216, 700], [1226, 836], [1200, 900], [1100, 948], [900, 962], [812, 930], [802, 700]];
 const TREE_LINES: [number, number][][] = [
   [[800, 262], [850, 228], [960, 218], [1050, 228], [1200, 276], [1300, 296], [1450, 284], [1600, 276], [1700, 282], [1790, 304], [1832, 340], [1838, 480], [1826, 565], [1802, 660], [1786, 760], [1792, 860], [1800, 950]],
@@ -72,16 +80,17 @@ export const BaseMap = memo(function BaseMap({ venue }: { venue: VenueId }) {
     {Array.from({ length: 70 }, (_, i) => <line key={`tie${i}`} x1={733} x2={757} y1={i * 15} y2={i * 15} stroke="#8a7b62" strokeWidth={2} opacity={.6}/>)}
     {label(706, 660, "CALEA FERATĂ COSTINEȘTI – CONSTANȚA", 20, -90)}
     <rect x={540} y={985} width={160} height={65} rx={30} fill={c.outside} stroke={c.textSoft} strokeOpacity={.2}/>{label(620, 1025, "GARA COSTINEȘTI", 20)}
-    {/* camping */}
-    {Array.from({ length: 4 }, (_, r) => Array.from({ length: 10 }, (_, k) => <path key={`tent${r}-${k}`} d={`M${900 + k * 38} ${48 + r * 34} l12 -16 l12 16 z`} fill={bp ? "#2b0838" : "#f0a3cf"} stroke={c.accent2} strokeWidth={1.5}/>))}
-    {label(1000, 30, "CAMPING", 24)}
-    {/* sea and beach */}
-    <path d="M1856 0 C1880 200 1846 420 1878 620 C1900 780 1872 900 1890 1050 L2000 1050 L2000 0 Z" fill={c.sand}/>
-    <path d="M1902 0 C1926 200 1892 420 1922 620 C1944 780 1914 900 1934 1050 L2000 1050 L2000 0 Z" fill={c.sea}/>
+    {/* sea and beach, with feathered shorelines so land, sand and water fade into each other */}
+    <path d={`${SAND_EDGE} L2000 1050 L2000 0 Z`} fill={c.sand}/>
+    {feather(SAND_EDGE, c.sand, 70)}
+    <path d={`${SEA_EDGE} L2000 1050 L2000 0 Z`} fill={c.sea}/>
+    {feather(SEA_EDGE, c.sea, 46)}
     {label(1960, 640, "MAREA NEAGRĂ", 20, -90, bp ? "#cfe6ff" : "#1d4e6d")}
     {/* festival ground */}
+    {feather(`M${pts(SITE)} Z`, c.ground, 190)}
     <polygon points={pts(SITE)} fill={c.ground}/>
     <path d="M1300 420 C1330 380 1560 360 1640 420 C1660 520 1650 600 1620 660 C1560 690 1420 700 1360 690 Z" fill={c.path} opacity={.8}/>
+    {feather(`M${pts(PARK)} Z`, c.lawn, 40)}
     <polygon points={pts(PARK)} fill={c.lawn}/>
     {/* park paths and roundabout */}
     <path d="M1004 484 C1012 560 1022 600 1028 640" stroke={c.path} strokeWidth={22} fill="none" strokeLinecap="round"/>

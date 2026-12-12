@@ -15,7 +15,7 @@ import type { Facility, L10n, LineupSlot, Poi, PoiCategory, Stage, TicketType, V
 
 export const MAP_W = 2000;
 export const MAP_H = 1050;
-/** Default camera: the festival grounds (parking, camping and the station are outside it, reachable by zooming out). */
+/** Default camera: the festival grounds (parking and the station are outside it, reachable by zooming out). */
 export const SITE_VIEW = { x: 770, y: 200, w: 1120, h: 900 } as const;
 
 const L = (ro: string, en: string, bg: string, hu: string): L10n => ({ ro, en, bg, hu });
@@ -158,7 +158,6 @@ const sharedPois = (): Poi[] => [
   poi("safety", "mai_se", "MAI", 1703, 852, { label: L("MAI · Poliție", "MAI · Police", "МВР · Полиция", "MAI · Rendőrség") }),
   poi("shop", "sexshop", "Sex Shop by Love Beach", 1559, 639),
   // outside the gates
-  poi("camping", "camping", "Camping", 1080, 95, { label: L("Camping", "Camping", "Къмпинг", "Kemping") }),
   poi("transport", "parking", "Parcare", 200, 130, { label: L("Parcare", "Car park", "Паркинг", "Parkoló") }),
   poi("transport", "bus", "Stație autobuz", 560, 170, { label: L("Stație autobuz", "Bus stop", "Автобусна спирка", "Buszmegálló") }),
   poi("transport", "heliport", "Heliport", 400, 195),

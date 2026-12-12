@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Link, useLocation } from "react-router-dom";
 import { Activity, Check, CheckCircle2, ChevronRight, Clock3, Disc3, MapPin, ShieldCheck, WifiOff, X } from "lucide-react";
-import { FACILITIES, LINEUP, STAGES, ZONES } from "@shared/venue";
+import { FACILITIES, LINEUP, STAGES, VENUES, VENUE_IDS, ZONES } from "@shared/venue";
 import { FestivalMap } from "@/ui/map/FestivalMap";
 import { useVenue } from "@/lib/useVenue";
 import type { Lang, PublicState, QueueLevel, TicketType } from "@shared/types";
@@ -50,6 +50,8 @@ function PhoneApp({pulse}:{pulse:PublicPulse}) {
   const [cooldowns, setCooldowns] = useState<Record<string, number>>({});
   const [toast, setToast] = useState("");
   const previousOutbox = useRef(pulse.outboxCount);
+  const previewing = !!pulse.liveVenueId && pulse.venueId !== pulse.liveVenueId;
+  useEffect(() => { setSelected(null); }, [pulse.venueId]);
 
   useEffect(() => { if (pulse.state?.me.lang && pulse.state.me.lang !== lang) setLang(pulse.state.me.lang); }, [pulse.state?.me.lang]);
   useEffect(() => { if (pulse.onboarded) setStep(3); }, [pulse.onboarded]);
@@ -136,7 +138,7 @@ function PhoneApp({pulse}:{pulse:PublicPulse}) {
           <button aria-label={t(lang,"language")} onClick={()=>setSheet("language")} className="min-h-12 min-w-12 rounded-md border border-line-strong px-3 font-mono text-[12px] font-semibold text-ink">{lang.toUpperCase()}</button>
         </div>
       </header>
-      {(pulse.feed === "sim" || !pulse.connected || pulse.outboxCount > 0) && <div className={`mx-auto mb-3 flex max-w-lg items-center gap-2 px-4 text-xs ${!pulse.connected?"text-warn":"text-info"}`}>{pulse.connected?<Activity size={15}/>:<WifiOff size={15}/>} {pulse.outboxCount ? `${pulse.outboxCount} ${t(lang,"queued")}` : !pulse.connected ? t(lang,"offline") : t(lang,"sim")}</div>}
+      {((pulse.feed === "sim" && !previewing) || !pulse.connected || pulse.outboxCount > 0) && <div className={`mx-auto mb-3 flex max-w-lg items-center gap-2 px-4 text-xs ${!pulse.connected?"text-warn":"text-info"}`}>{pulse.connected?<Activity size={15}/>:<WifiOff size={15}/>} {pulse.outboxCount ? `${pulse.outboxCount} ${t(lang,"queued")}` : !pulse.connected ? t(lang,"offline") : t(lang,"sim")}</div>}
       <main className="mx-auto flex max-w-lg flex-col gap-5 px-4">
         <section className="grain overflow-hidden rounded-lg border border-line bg-gradient-to-br from-navy via-navy to-navy-2 p-4 shadow-[var(--shadow-card)]">
           {(next?.inMin ?? 0)<0 ? <>
@@ -153,16 +155,16 @@ function PhoneApp({pulse}:{pulse:PublicPulse}) {
           {spins>0 ? <Link to="/p/roata" className="flex min-h-12 items-center justify-between rounded-md bg-neon px-3 font-extrabold text-on-neon shadow-[var(--glow-neon)]"><span>{t(lang,"spin")}</span><Disc3/></Link> : <div className="flex items-center gap-2 text-[10px]"><b className="shrink-0">{reports%5}/5</b><div className="flex min-w-12 flex-1 gap-1">{[0,1,2,3,4].map(i=><div key={i} className={`h-1.5 flex-1 rounded-full ${i<reports%5?"bg-neon":"bg-surface-3"}`}/>)}</div><span className="shrink-0 whitespace-nowrap">{t(lang,"spinLeftShort",{n:Math.max(0,5-reports%5)})}</span></div>}
         </section>
         <section className="overflow-hidden rounded-lg border border-line bg-surface shadow-[var(--shadow-card)]">
-          <div className="flex items-center justify-between px-4 pt-4"><h2 className="text-[17px] font-semibold">{t(lang,"map")}</h2><span className="flex items-center gap-1.5 font-mono text-[10.5px] text-neon"><i className="h-1.5 w-1.5 animate-live rounded-full bg-neon"/>live</span></div>
-          {state ? <VenueMap state={state} lang={lang} selected={selected} onSelect={setSelected}/> : <ECG/>}
+          <div className="flex items-center justify-between px-4 pt-4"><h2 className="text-[17px] font-semibold">{t(lang,"map")}</h2>{previewing ? <span className="font-mono text-[10.5px] text-info">{t(lang,"preview")}</span> : <span className="flex items-center gap-1.5 font-mono text-[10.5px] text-neon"><i className="h-1.5 w-1.5 animate-live rounded-full bg-neon"/>live</span>}</div>
+          <VenueSwitch pulse={pulse} lang={lang}/>
+          {state ? <VenueMap state={state} lang={lang} selected={selected} onClose={()=>setSelected(null)}/> : <ECG/>}
         </section>
-        {selected && state && <FacilitySheet id={selected} state={state} lang={lang} onClose={()=>setSelected(null)} onReport={quickReport} disabled={!!cooldowns[selected]}/>}
         <section className="flex flex-col gap-2">
           {sortedFacilities.slice(0,5).map((facility) => {
             const fs = state?.facilities.find((f)=>f.id===facility.id); const disabled=(cooldowns[facility.id]??0)>Date.now();
             const level: QueueLevel = (fs?.waitMin??0)<5?"S":(fs?.waitMin??0)<=15?"M":"L";
             return <div key={facility.id} className="rounded-lg border border-line bg-surface p-2">
-              <div className="flex items-center gap-2"><button className="min-h-8 min-w-0 flex-1 text-left" onClick={()=>setSelected(facility.id)}><span className="block truncate text-sm font-bold">{facility.name[lang]}</span><span className="block truncate text-[11px] text-muted">{facility.landmark[lang]}</span></button><div className="flex shrink-0 items-center gap-1.5"><div className="whitespace-nowrap font-mono text-sm font-bold">{(fs?.waitMin??0)<1?t(lang,"free"): `~${Math.round(fs?.waitMin??0)} min`}</div><span className="w-[46px] text-right text-[11px] font-semibold" style={{color:levelColor[level]}}>{level==="S"?t(lang,"small"):level==="M"?t(lang,"medium"):t(lang,"large")}</span></div></div>
+              <div className="flex items-center gap-2"><button className="min-h-8 min-w-0 flex-1 text-left" onClick={()=>{setSelected(facility.id);document.getElementById("pulse-map")?.scrollIntoView({behavior:reduce?"auto":"smooth",block:"start"});}}><span className="block truncate text-sm font-bold">{facility.name[lang]}</span><span className="block truncate text-[11px] text-muted">{facility.landmark[lang]}</span></button><div className="flex shrink-0 items-center gap-1.5"><div className="whitespace-nowrap font-mono text-sm font-bold">{(fs?.waitMin??0)<1?t(lang,"free"): `~${Math.round(fs?.waitMin??0)} min`}</div><span className="w-[46px] text-right text-[11px] font-semibold" style={{color:levelColor[level]}}>{level==="S"?t(lang,"small"):level==="M"?t(lang,"medium"):t(lang,"large")}</span></div></div>
               <div className="mt-1 flex items-center justify-between gap-1"><span className="whitespace-nowrap text-[10px] text-muted">{disabled?t(lang,"thanks"):t(lang,"ask")}</span><div className="flex overflow-hidden rounded-md border border-line-strong">{levels.map((level,i)=><button key={level} disabled={disabled} onClick={()=>quickReport(facility.id,level)} className="min-h-10 min-w-[54px] border-l border-line-strong px-2 text-[12px] font-semibold text-ink-2 first:border-l-0 active:bg-surface-3 disabled:opacity-40" style={{boxShadow:`inset 0 -2px 0 ${levelColor[level]}`}}>{[t(lang,"small"),t(lang,"medium"),t(lang,"large")][i]}</button>)}</div></div>
             </div>;
           })}
@@ -205,13 +207,22 @@ function Onboarding({step,lang,setLang,ticket,setTicket,marketing,setMarketing,o
   </div></main>;
 }
 
-function VenueMap({state,lang,selected,onSelect}:{state:PublicState;lang:Lang;selected:string|null;onSelect:(id:string)=>void}) {
-  // The real Beach, Please! / NIBIRU map (vector, works offline). Tapping a live point opens the report sheet.
-  return <div className="h-[min(62vh,460px)] w-full"><FestivalMap facilities={state.facilities} selected={selected} onPick={onSelect} lang={lang} variant="phone"/></div>;
+function VenueMap({state,lang,selected,onClose}:{state:PublicState;lang:Lang;selected:string|null;onClose:()=>void}) {
+  // The real Beach, Please! / NIBIRU map (vector, works offline). Tapping any point shows how crowded it is right now.
+  return <div id="pulse-map" className="h-[min(62vh,460px)] w-full scroll-mt-4"><FestivalMap facilities={state.facilities} selected={selected} onInfoClose={onClose} socialProof={state.socialProof} festivalMinute={state.clock.t} lang={lang} variant="phone" showBadge={false}/></div>;
 }
 
-function FacilitySheet({id,state,lang,onClose,onReport,disabled}:{id:string;state:PublicState;lang:Lang;onClose:()=>void;onReport:(id:string,l:QueueLevel)=>void;disabled:boolean}) {
-  const f=FACILITIES.find(x=>x.id===id)!;const wait=state.facilities.find(x=>x.id===id)?.waitMin??0;
-  return <section className="fixed inset-x-3 bottom-3 z-30 rounded-xl border border-line bg-surface p-4 shadow-2xl"><div className="flex items-start justify-between"><div><p className="text-xs text-muted">{f.kind.toUpperCase()}</p><h3 className="mt-1 font-bold">{f.name[lang]}</h3><p className="font-mono text-sm text-neon">{wait<1?t(lang,"free"): `~${Math.round(wait)} min`}</p></div><button onClick={onClose} className="grid h-12 w-12 place-items-center"><X/></button></div><p className="mt-3 text-xs text-muted">{t(lang,"ask")}</p><div className="mt-2 flex gap-2">{levels.map((l,i)=><button disabled={disabled} key={l} onClick={()=>onReport(id,l)} className="min-h-12 flex-1 rounded-md border border-line bg-surface-2 text-sm font-bold disabled:opacity-40" style={{color:levelColor[l]}}>{[t(lang,"small"),t(lang,"medium"),t(lang,"large")][i]}</button>)}</div></section>;
+/** Beach, Please! / NIBIRU layout switch. The live event comes from the organisers; the other one opens as a preview. */
+function VenueSwitch({pulse,lang}:{pulse:PublicPulse;lang:Lang}) {
+  return <div className="px-4 pb-3 pt-2">
+    <div role="radiogroup" aria-label={t(lang,"layout")} className="grid grid-cols-2 gap-1 rounded-lg border border-line bg-surface-2 p-1">
+      {VENUE_IDS.map(id=>{const on=pulse.venueId===id,live=pulse.liveVenueId===id;return <button key={id} role="radio" aria-checked={on} onClick={()=>{if(!on)pulse.chooseVenue(id);}} className={`flex min-h-11 min-w-0 flex-col items-center justify-center rounded-md px-2 text-center transition-colors ${on?"bg-neon text-on-neon shadow-[var(--glow-neon)]":"text-ink-2"}`}>
+        <span className="flex max-w-full items-center gap-1.5 truncate text-[13px] font-extrabold">{live&&<i className={`h-1.5 w-1.5 shrink-0 rounded-full ${on?"bg-on-neon":"bg-neon"}`}/>}{VENUES[id].name}</span>
+        <span className={`max-w-full truncate text-[10px] ${on?"opacity-80":"text-muted"}`}>{VENUES[id].tagline[lang]}</span>
+      </button>;})}
+    </div>
+    {pulse.liveVenueId&&pulse.venueId!==pulse.liveVenueId&&<p className="mt-1.5 text-[11px] leading-snug text-muted">{t(lang,"previewHint",{venue:VENUES[pulse.liveVenueId].name})}</p>}
+  </div>;
 }
+
 function ECG(){return <div className="grid h-44 place-items-center"><svg viewBox="0 0 300 40" className="w-4/5 text-neon" aria-label="Loading"><path d="M0 22H112l12-1 14-17 15 33 14-24 10 9H300" fill="none" stroke="currentColor" strokeWidth="2" strokeDasharray="320" className="animate-[ecg-draw_1.2s_ease-out_infinite]"/></svg></div>}

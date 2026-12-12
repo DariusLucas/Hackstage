@@ -64,7 +64,7 @@ export interface Stage {
 export type PoiCategory =
   | "stage" | "music" | "entrance" | "vip" | "toilet" | "bar" | "food" | "cafe" | "shop"
   | "medical" | "info" | "money" | "locker" | "deposit" | "experience" | "sport"
-  | "fashion" | "partner" | "camping" | "transport" | "safety";
+  | "fashion" | "partner" | "transport" | "safety";
 
 /** A static point of interest from the official map legend (no live queue). */
 export interface Poi {

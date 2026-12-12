@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { FACILITIES, LINEUP } from "@shared/venue";
+import { FACILITIES, LINEUP, VENUE_ID, setVenue } from "@shared/venue";
+import type { VenueId } from "@shared/types";
 import type { DeviceProfile, Lang, LoopClosure, Prize, PublicState, QueueLevel, SpinResult } from "@shared/types";
 import type { PublicPulse } from "@/lib/usePublicPulse";
 
@@ -63,6 +64,8 @@ export function useMockPublicPulse(): PublicPulse {
     return () => clearTimeout(timer);
   }, [me.consentOps]);
 
+  const [venueId, setVenueId] = useState<VenueId>(VENUE_ID);
+  const chooseVenue: PublicPulse["chooseVenue"] = useCallback((id) => { setVenue(id); setVenueId(id); setState(sampleState(me)); }, [me]);
   const updateProfile: PublicPulse["updateProfile"] = useCallback((p) => setMe((current) => ({ ...current, ...p })), []);
   const dismissQuestion = useCallback(() => setQuestion(null), []);
   const report: PublicPulse["report"] = useCallback((facilityId, level, questionId) => {
@@ -100,7 +103,7 @@ export function useMockPublicPulse(): PublicPulse {
     return { ok: true as const, result, prize };
   }, []);
   const feed = "sim" as const;
-  const value = useMemo<PublicPulse>(() => ({ ready: true, feed, connected, state, question, dismissQuestion, report, lastAck, closures, recommendations, notices: state.notices, outboxCount, spin, updateProfile, onboarded: me.consentOps }), [state, question, dismissQuestion, report, lastAck, closures, recommendations, outboxCount, spin, updateProfile, me, feed, connected]);
+  const value = useMemo<PublicPulse>(() => ({ ready: true, feed, connected, state, question, dismissQuestion, report, lastAck, closures, recommendations, notices: state.notices, outboxCount, spin, updateProfile, onboarded: me.consentOps, venueId, liveVenueId: null, chooseVenue }), [venueId, chooseVenue, state, question, dismissQuestion, report, lastAck, closures, recommendations, outboxCount, spin, updateProfile, me, feed, connected]);
   return value;
 }
 

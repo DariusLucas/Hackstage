@@ -4,9 +4,10 @@
  * search, tap-for-info on every point from the official legend, and the live queue layer on top.
  */
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { Beer, Coffee, CreditCard, Crown, DoorOpen, Dumbbell, FerrisWheel, Handshake, Info, Lock, Minus, Music, Plus, Recycle, Rotate3d, Search, Shield, Shirt, ShoppingBasket, Tent, Toilet, TrainFront, Cross, Utensils, X, Maximize2 } from "lucide-react";
+import { Beer, Coffee, CreditCard, Crown, DoorOpen, Dumbbell, FerrisWheel, Handshake, Info, Lock, Minus, Music, Plus, Recycle, Rotate3d, Search, Shield, Shirt, ShoppingBasket, Toilet, TrainFront, Cross, Utensils, X, Maximize2 } from "lucide-react";
 import type { FacilityState, IncidentCluster, Lang, L10n, Poi, PoiCategory, VenueId } from "@shared/types";
 import { FACILITIES, LINEUP, MAP_H, MAP_W, POIS, SITE_VIEW, STAGES, VENUES } from "@shared/venue";
+import { CrowdMeter, areaCrowd, facilityCrowd, stageCrowd } from "./crowd";
 import { useVenue } from "@/lib/useVenue";
 import { BaseMap, PALETTES } from "./basemap";
 
@@ -17,7 +18,7 @@ const L = (ro: string, en: string, bg: string, hu: string): L10n => ({ ro, en, b
 
 interface Item { id: string; kind: "poi" | "facility" | "stage"; cat: PoiCategory; name: string; label?: L10n; x: number; y: number; code?: string; detail?: string; vip?: boolean }
 
-type FilterId = "stages" | "music" | "entrances" | "vip" | "toilets" | "bars" | "food" | "lidl" | "medical" | "info" | "money" | "lockers" | "deposit" | "experiences" | "sport" | "fashion" | "partners" | "camping" | "transport";
+type FilterId = "stages" | "music" | "entrances" | "vip" | "toilets" | "bars" | "food" | "lidl" | "medical" | "info" | "money" | "lockers" | "deposit" | "experiences" | "sport" | "fashion" | "partners" | "transport";
 const FILTERS: { id: FilterId; label: L10n; icon: ReactNode; match: (i: Item) => boolean }[] = [
   { id: "stages", label: L("Scene", "Stages", "Сцени", "Színpadok"), icon: <Music size={13}/>, match: (i) => i.cat === "stage" },
   { id: "entrances", label: L("Intrări", "Entrances", "Входове", "Bejáratok"), icon: <DoorOpen size={13}/>, match: (i) => i.cat === "entrance" && !i.vip },
@@ -36,7 +37,6 @@ const FILTERS: { id: FilterId; label: L10n; icon: ReactNode; match: (i: Item) =>
   { id: "partners", label: L("Parteneri", "Partners", "Партньори", "Partnerek"), icon: <Handshake size={13}/>, match: (i) => i.cat === "partner" },
   { id: "lockers", label: L("Lockere", "Lockers", "Шкафчета", "Csomagmegőrző"), icon: <Lock size={13}/>, match: (i) => i.cat === "locker" },
   { id: "deposit", label: L("Garanție-returnare", "Deposit return", "Връщане на опаковки", "Visszaváltás"), icon: <Recycle size={13}/>, match: (i) => i.cat === "deposit" },
-  { id: "camping", label: L("Camping", "Camping", "Къмпинг", "Kemping"), icon: <Tent size={13}/>, match: (i) => i.cat === "camping" },
   { id: "transport", label: L("Parcare & transport", "Parking & transport", "Паркинг и транспорт", "Parkolás és közlekedés"), icon: <TrainFront size={13}/>, match: (i) => i.cat === "transport" },
 ];
 const DEFAULT_FILTERS: FilterId[] = ["stages", "entrances", "vip", "toilets", "bars", "food", "lidl", "medical", "info", "money"];
@@ -48,7 +48,7 @@ const CAT_LABEL: Record<PoiCategory, L10n> = {
   medical: L("Medical", "First aid", "Медицинска помощ", "Elsősegély"), info: L("Informații", "Information", "Информация", "Információ"), money: L("Plăți", "Payments", "Плащания", "Fizetés"),
   locker: L("Lockere", "Lockers", "Шкафчета", "Csomagmegőrző"), deposit: L("Garanție-returnare", "Deposit return", "Връщане на опаковки", "Visszaváltás"),
   experience: L("Experiență", "Experience", "Преживяване", "Élmény"), sport: L("Sport", "Sports", "Спорт", "Sport"), fashion: L("Fashion Street", "Fashion Street", "Fashion Street", "Fashion Street"),
-  partner: L("Partener", "Partner", "Партньор", "Partner"), camping: L("Camping", "Camping", "Къмпинг", "Kemping"), transport: L("Transport", "Transport", "Транспорт", "Közlekedés"), safety: L("Siguranță", "Safety", "Охрана", "Biztonság"),
+  partner: L("Partener", "Partner", "Партньор", "Partner"), transport: L("Transport", "Transport", "Транспорт", "Közlekedés"), safety: L("Siguranță", "Safety", "Охрана", "Biztonság"),
 };
 const UI = {
   search: L("Caută (ex. KFC, Taco Bell)", "Search (e.g. KFC, Taco Bell)", "Търси (напр. KFC)", "Keresés (pl. KFC)"),
@@ -61,7 +61,7 @@ const UI = {
 
 const waitColor = (w: number) => w >= 15 ? "var(--color-crit)" : w >= 8 ? "var(--color-hot)" : w >= 5 ? "var(--color-warn)" : w >= 2 ? "var(--color-ok-2)" : "var(--color-ok)";
 const catOfFacility = (kind: string): PoiCategory => kind === "gate" ? "entrance" : kind === "toilet" ? "toilet" : kind === "bar" ? "bar" : kind === "food" ? "food" : kind === "shop" ? "shop" : "money";
-const ICONS: Partial<Record<PoiCategory, typeof Beer>> = { toilet: Toilet, bar: Beer, food: Utensils, cafe: Coffee, shop: ShoppingBasket, medical: Cross, info: Info, money: CreditCard, locker: Lock, deposit: Recycle, experience: FerrisWheel, sport: Dumbbell, fashion: Shirt, partner: Handshake, camping: Tent, transport: TrainFront, safety: Shield, entrance: DoorOpen, vip: Crown, music: Music };
+const ICONS: Partial<Record<PoiCategory, typeof Beer>> = { toilet: Toilet, bar: Beer, food: Utensils, cafe: Coffee, shop: ShoppingBasket, medical: Cross, info: Info, money: CreditCard, locker: Lock, deposit: Recycle, experience: FerrisWheel, sport: Dumbbell, fashion: Shirt, partner: Handshake, transport: TrainFront, safety: Shield, entrance: DoorOpen, vip: Crown, music: Music };
 
 function fitView(base: View, aspect: number): View {
   // aspect = height / width of the container; keep the centre, grow the shorter side
@@ -84,6 +84,10 @@ export interface FestivalMapProps {
   variant?: "ops" | "phone";
   clusters?: IncidentCluster[];
   festivalMinute?: number;
+  /** Facility id -> confirmations in the last 15 minutes (phone). */
+  socialProof?: Record<string, number>;
+  /** Phone: tapping any point opens its info card with live crowdedness; `selected` from outside opens it too. */
+  onInfoClose?: () => void;
   heat?: boolean;
   compact?: boolean;
   className?: string;
@@ -92,7 +96,7 @@ export interface FestivalMapProps {
   showBadge?: boolean;
 }
 
-export function FestivalMap({ facilities, selected, onPick, lang = "ro", variant = "ops", clusters = [], festivalMinute, heat = true, compact = false, className, insets = {}, showBadge = true }: FestivalMapProps) {
+export function FestivalMap({ facilities, selected, onPick, lang = "ro", variant = "ops", clusters = [], festivalMinute, socialProof, onInfoClose, heat = true, compact = false, className, insets = {}, showBadge = true }: FestivalMapProps) {
   const venue = useVenue();
   const palette = PALETTES[venue];
   const host = useRef<HTMLDivElement>(null);
@@ -136,6 +140,14 @@ export function FestivalMap({ facilities, selected, onPick, lang = "ro", variant
   const matches = useMemo(() => q ? items.filter((i) => i.name.toLowerCase().includes(q) || i.label?.[lang].toLowerCase().includes(q) || i.detail?.toLowerCase().includes(q)) : [], [q, items, lang]);
   const visible = (i: Item) => (q ? matches.includes(i) : FILTERS.some((f) => filters.has(f.id) && f.match(i))) || i.id === selected || i.id === info?.id;
   const states = useMemo(() => Object.fromEntries(facilities.map((f) => [f.id, f])), [facilities]);
+  // phone: a selection made outside the map (e.g. from the list) opens that point's card and brings it into view
+  useEffect(() => {
+    if (onPick || !selected) return;
+    const it = items.find((i) => i.id === selected); if (!it) return;
+    setInfo(it);
+    setView((v) => clampView({ ...v, x: it.x - v.w / 2, y: it.y - v.h * .2 }));
+  }, [selected]); // eslint-disable-line react-hooks/exhaustive-deps
+  const closeInfo = () => { setInfo(null); onInfoClose?.(); };
 
   const pxPerUnit = size.w / view.w;
   const u = (px: number) => px / pxPerUnit; // screen px -> map units
@@ -143,7 +155,7 @@ export function FestivalMap({ facilities, selected, onPick, lang = "ro", variant
   const showPoiLabels = pxPerUnit > 1.25;
   // the legend's small places (numbered stalls, partners, shops...) appear once zoomed in, or when searched
   const showMinorPois = pxPerUnit > .95;
-  const MAJOR: PoiCategory[] = ["vip", "medical", "entrance", "info", "camping", "transport", "safety"];
+  const MAJOR: PoiCategory[] = ["vip", "medical", "entrance", "info", "transport", "safety"];
   const I = { top: insets.top ?? 8, right: insets.right ?? 8, bottom: insets.bottom ?? 8, left: insets.left ?? 8 };
 
   // fly to first search match
@@ -182,7 +194,7 @@ export function FestivalMap({ facilities, selected, onPick, lang = "ro", variant
 
   return <div className={`relative h-full w-full overflow-hidden rounded-md ${className ?? ""}`} style={{ background: palette.outside }}>
     <div ref={host} className="absolute inset-0 touch-none select-none" style={{ perspective: tilt ? 1400 : undefined, cursor: "grab" }}
-      onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp} onClick={() => setInfo(null)}>
+      onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp} onClick={() => { if (info) closeInfo(); }}>
       <div className="absolute inset-0 transition-transform duration-500" style={{ transform: tilt ? "rotateX(18deg) scale(1.09) translateY(-2%)" : "none", transformOrigin: "50% 60%" }}>
         <svg viewBox={`${view.x} ${view.y} ${view.w} ${view.h}`} preserveAspectRatio="xMidYMid meet" className="block h-full w-full" role="img" aria-label={`${layout.name} · map`}>
           <BaseMap venue={venue}/>
@@ -238,23 +250,23 @@ export function FestivalMap({ facilities, selected, onPick, lang = "ro", variant
       </div>
     </div>}
     {/* tap-for-info card */}
-    {info && <InfoCard item={info} lang={lang} dark={dark} live={states[info.id]} onClose={() => setInfo(null)} venue={venue} bottom={(compact ? 8 : searchOpen ? 92 : 50) + I.bottom - 8}/>}
+    {info && <InfoCard item={info} lang={lang} dark={dark} live={states[info.id]} states={states} t={festivalMinute} proof={socialProof?.[info.id]} onClose={closeInfo} venue={venue} bottom={(compact ? 8 : searchOpen ? 92 : 50) + I.bottom - 8}/>}
   </div>;
 }
 
-function InfoCard({ item, lang, dark, live, onClose, venue, bottom }: { item: Item; lang: Lang; dark: boolean; live?: LiveFacility; onClose: () => void; venue: VenueId; bottom: number }) {
+function InfoCard({ item, lang, dark, live, states, t, proof, onClose, venue, bottom }: { item: Item; lang: Lang; dark: boolean; live?: LiveFacility; states: Record<string, LiveFacility>; t?: number; proof?: number; onClose: () => void; venue: VenueId; bottom: number }) {
   const stage = item.kind === "stage" ? STAGES.find((s) => s.id === item.id) : undefined;
   const facility = item.kind === "facility" ? FACILITIES.find((f) => f.id === item.id) : undefined;
   const poi = item.kind === "poi" ? POIS.find((p) => p.id === item.id) : undefined;
   const allowed = facility?.ticketsAllowed ?? poi?.ticketsAllowed;
   const sets = stage ? LINEUP.filter((x) => x.stageId === stage.id) : [];
   const hhmm = (t: number) => { const m = ((18 * 60 + Math.round(t)) % 1440); return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`; };
-  return <div onClick={(e) => e.stopPropagation()} className={`absolute left-2 z-20 w-[min(320px,calc(100%-16px))] rounded-lg border p-3 shadow-2xl ${dark ? "border-white/15 bg-[#121212]/95 text-white" : "border-black/10 bg-white/95 text-[#3b0b34]"}`} style={{ bottom }}>
+  return <div onClick={(e) => e.stopPropagation()} className={`absolute left-2 z-20 w-[min(320px,calc(100%-16px))] rounded-lg border p-3 overflow-y-auto overscroll-contain shadow-2xl ${dark ? "border-white/15 bg-[#121212]/95 text-white" : "border-black/10 bg-white/95 text-[#3b0b34]"}`} style={{ bottom, maxHeight: `calc(100% - ${bottom + 10}px)` }}>
     <div className="flex items-start justify-between gap-2">
       <div className="min-w-0"><p className="text-[10px] font-bold uppercase tracking-widest opacity-60">{CAT_LABEL[item.cat][lang]}{item.code ? ` · ${UI.code[lang]}: ${item.code}` : ""}</p><h3 className="mt-0.5 text-[15px] font-bold leading-tight">{item.label?.[lang] ?? item.name}</h3></div>
       <button onClick={onClose} aria-label="close" className="grid h-7 w-7 shrink-0 place-items-center opacity-70"><X size={15}/></button>
     </div>
-    {live && <p className="mt-1.5 font-mono text-[13px] font-bold" style={{ color: waitColor(live.waitMin) }}>{UI.wait[lang]}: {live.status === "closed" ? "×" : live.waitMin < 1 ? UI.free[lang] : `~${Math.round(live.waitMin)} min`}</p>}
+    {(() => { const crowd = live ? facilityCrowd(item.id, live, lang, proof) : stage && t !== undefined ? stageCrowd(stage.id, t, lang) : !stage && Object.keys(states).length ? areaCrowd(item.x, item.y, states, lang) : null; return crowd && <CrowdMeter crowd={crowd} lang={lang} dark={dark}/>; })()}
     {allowed && <p className="mt-1 text-[11.5px] opacity-80">{UI.tickets[lang]}: {allowed.map((t) => t.replace("UVIP_GOLDEN", "Ultra VIP + Golden Circle").replace("UVIP", "Ultra VIP").replace("GOLDEN", "Golden Circle")).join(", ")}</p>}
     {item.detail && <p className="mt-1.5 text-[11.5px] leading-snug opacity-80">{item.detail}</p>}
     {sets.length > 0 && <ul className="mt-2 space-y-0.5 text-[12px]">{sets.map((x) => <li key={x.id} className="flex justify-between gap-2"><span className="truncate font-semibold">{x.artist}</span><span className="shrink-0 font-mono opacity-70">{hhmm(x.start)}–{hhmm(x.end)}</span></li>)}<li className="pt-1 text-[10px] opacity-55">{venue === "beach_please" ? "Beach, Please! 2027" : "NIBIRU 2026"} · {UI.estimated[lang]} (ore)</li></ul>}

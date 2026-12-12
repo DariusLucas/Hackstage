@@ -2,12 +2,13 @@
  * PULSE wordmark: condensed display type + an ECG line that cuts through the letters.
  * The ECG spike sits between "PUL" and "SE". `animated` redraws the line once on mount.
  */
-type Props = { size?: number; animated?: boolean; className?: string; mono?: boolean };
+type Props = { size?: number; animated?: boolean; className?: string; mono?: boolean; ecg?: boolean; glow?: boolean };
 
-export function Logo({ size = 32, animated = false, className = "", mono = false }: Props) {
+export function Logo({ size = 32, animated = false, className = "", mono = false, ecg = false, glow = false }: Props) {
   const stroke = mono ? "currentColor" : "var(--color-neon)";
   // Below 40px the ECG overlay reads as a strikethrough: use the square mark + clean wordmark instead.
-  if (size < 40) {
+  // `ecg` forces the full wordmark at any size (ops rail / top bar).
+  if (size < 40 && !ecg) {
     return (
       <span className={`inline-flex items-center gap-2 select-none ${className}`} aria-label="Pulse" role="img">
         <PulseMark size={Math.round(size * 1.1)} />
@@ -30,14 +31,15 @@ export function Logo({ size = 32, animated = false, className = "", mono = false
       <svg
         viewBox="0 0 120 40"
         preserveAspectRatio="none"
-        className="pointer-events-none absolute inset-0 h-full w-full"
+        className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
+        style={glow ? { filter: "drop-shadow(0 0 3px var(--color-neon))" } : undefined}
         aria-hidden="true"
       >
         <path
           d="M0 22 H44 L50 22 L55 6 L61 36 L66 14 L70 22 H120"
           fill="none"
           stroke={stroke}
-          strokeWidth={2.4}
+          strokeWidth={size < 40 ? 1.8 : 2.4}
           strokeLinejoin="round"
           strokeLinecap="round"
           vectorEffect="non-scaling-stroke"

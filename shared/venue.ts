@@ -258,6 +258,14 @@ const beachPleasePois: Poi[] = [
   poi("partner", "p_kent", "Kent", 1468, 594, { code: "U" }),
   poi("partner", "p_promotors", "Promotors", 1518, 474, { code: "V" }),
   poi("partner", "p_tacobell", "Taco Bell", 1712, 560, { code: "W" }),
+  // Bar icons on the official Beach, Please! map that have no live queue yet (positions read off the map;
+  // the map prints only a cup icon, so each is named after the place next to it: names ESTIMATED like the live bars)
+  poi("bar", "bar_vip_n", "Bar VIP", 928, 627, { ticketsAllowed: VIP_TICKETS, label: L("Barul VIP (nord)", "VIP bar (north)", "VIP бар (север)", "VIP bár (észak)") }),
+  poi("bar", "bar_vip_s", "Bar VIP", 928, 658, { ticketsAllowed: VIP_TICKETS, label: L("Barul VIP (sud)", "VIP bar (south)", "VIP бар (юг)", "VIP bár (dél)") }),
+  poi("bar", "bar_lidl_tower", "Bar Lidl Tower", 1237, 659, { label: L("Barul de lângă Lidl Tower", "Bar by the Lidl Tower", "Бар до Lidl Tower", "Bár – Lidl Tower") }),
+  poi("bar", "bar_space_theatre", "Bar Nibiru Space Theatre", 1489, 635, { label: L("Barul de lângă Nibiru Space Theatre", "Bar by the Nibiru Space Theatre", "Бар до Nibiru Space Theatre", "Bár – Nibiru Space Theatre") }),
+  poi("bar", "bar_food_se", "Bar Food Corner Sud", 1589, 626, { label: L("Barul din sudul Food Corner", "Bar at the south of the Food Corner", "Бар в южния Food Corner", "Bár – Food Corner dél") }),
+  poi("bar", "bar_tattoo", "Bar Soundwaves Tattoo", 1618, 581, { label: L("Barul de lângă Soundwaves Tattoo", "Bar by Soundwaves Tattoo", "Бар до Soundwaves Tattoo", "Bár – Soundwaves Tattoo") }),
   // VIP, Ultra VIP and Golden Circle areas
   poi("vip", "vip_zone", "VIP Zone", 866, 690, { ticketsAllowed: VIP_TICKETS, label: L("Zona VIP · bar și toalete private", "VIP area · private bar and toilets", "VIP зона · частен бар и тоалетни", "VIP zóna · saját bár és mosdó") }),
   poi("vip", "uvip_w", "Ultra VIP", 1252, 781, { ticketsAllowed: UVIP_TICKETS, label: L("Ultra VIP · bar privat", "Ultra VIP · private bar", "Ultra VIP · частен бар", "Ultra VIP · saját bár") }),

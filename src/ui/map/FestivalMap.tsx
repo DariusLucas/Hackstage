@@ -4,11 +4,13 @@
  * search, tap-for-info on every point from the official legend, and the live queue layer on top.
  */
 import { useEffect, useId, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { Beer, Coffee, CreditCard, Crown, DoorOpen, Dumbbell, FerrisWheel, Handshake, Info, Lock, Minus, Music, Plus, Recycle, Rotate3d, Search, Shield, Shirt, ShoppingBasket, Toilet, TrainFront, Cross, Utensils, X, Maximize2 } from "lucide-react";
+import { Flame, Waves, Beer, Coffee, CreditCard, Crown, DoorOpen, Dumbbell, FerrisWheel, Handshake, Info, Lock, Minus, Music, Plus, Recycle, Rotate3d, Search, Shield, Shirt, ShoppingBasket, Toilet, TrainFront, Cross, Utensils, X, Maximize2 } from "lucide-react";
 import type { ActiveRedirect, FacilityState, IncidentCluster, Lang, L10n, LocationDensity, Poi, PoiCategory, VenueId } from "@shared/types";
 import { FACILITIES, LINEUP, MAP_H, MAP_W, POIS, SITE_VIEW, STAGES, VENUES } from "@shared/venue";
 import { DENSITY_COLORS, CrowdMeter, areaCrowd, facilityCrowd, manualCrowd, stageCrowd } from "./crowd";
-import type { PlaceReading } from "@shared/engine/manual";
+import type { ManualEntry, PlaceReading } from "@shared/engine/manual";
+import { computeFlows, flowNodes } from "@shared/engine/flows";
+import { FlowLayer } from "./FlowLayer";
 import { useVenue } from "@/lib/useVenue";
 import { BaseMap, PALETTES } from "./basemap";
 
@@ -116,9 +118,17 @@ export interface FestivalMapProps {
   /** Phone, manual mode: "I'm here" on a tapped place (drives the wait pop-up). */
   hereId?: string | null;
   onHere?: (placeId: string | null) => void;
+  /** Manual mode (ops): the entries and open units, so the flow view reads exact rates from the timeline. */
+  manualEntries?: ManualEntry[];
+  manualUnits?: Record<string, number>;
+  /** "heat" (default) or "flow": the crowd as dots streaming between places. */
+  initialLayer?: MapLayer;
 }
+export type MapLayer = "heat" | "flow";
 
-export function FestivalMap({ facilities, selected, onPick, lang = "ro", variant = "ops", clusters = [], festivalMinute, socialProof, onInfoClose, heat = true, compact = false, className, insets = {}, showBadge = true, redirects = [], highlight = [], density, manual, hereId, onHere }: FestivalMapProps) {
+export function FestivalMap({ facilities, selected, onPick, lang = "ro", variant = "ops", clusters = [], festivalMinute, socialProof, onInfoClose, heat = true, compact = false, className, insets = {}, showBadge = true, redirects = [], highlight = [], density, manual, hereId, onHere, manualEntries, manualUnits, initialLayer = "heat" }: FestivalMapProps) {
+  const [layer, setLayer] = useState<MapLayer>(initialLayer);
+  const flowOn = layer === "flow";
   const noData = (id: string) => !!manual && !manual[id];
   const blurId = `density-blur-${useId().replace(/:/g, "")}`;
   const venue = useVenue();
@@ -192,6 +202,19 @@ export function FestivalMap({ facilities, selected, onPick, lang = "ro", variant
     const X = x + ox, Y = y0 * Math.cos(TILT.rad) + oy, Z = y0 * Math.sin(TILT.rad), f = TILT.perspective / (TILT.perspective - Z);
     return { x: W / 2 + (X - W / 2) * f, y: H / 2 + (Y - H / 2) * f, k: TILT.scale * f };
   };
+  const projectRef = useRef(project);
+  projectRef.current = project;
+  // flow view: headcounts and their change, turned into standing and walking dots (shared/engine/flows.ts)
+  const history = useRef<{ t: number; people: Record<string, number> }[]>([]);
+  const flow = useMemo(() => {
+    if (!flowOn) return null;
+    const t = festivalMinute ?? 0;
+    const h = history.current.filter((x) => x.t <= t && t - x.t <= 12);
+    const prev = h.find((x) => t - x.t >= 1.5) ?? h[0];
+    const nodes = flowNodes({ t, facilities, lineup: LINEUP, manual, entries: manualEntries, units: manualUnits, prev });
+    if (!h.length || h.at(-1)!.t !== t) history.current = [...h.slice(-11), { t, people: Object.fromEntries(nodes.map((n) => [n.id, n.people])) }];
+    return computeFlows(nodes);
+  }, [flowOn, festivalMinute, facilities, manual, manualEntries, manualUnits, venue]); // eslint-disable-line react-hooks/exhaustive-deps
   const I = { top: insets.top ?? 8, right: insets.right ?? 8, bottom: insets.bottom ?? 8, left: insets.left ?? 8 };
 
   // fly to first search match
@@ -236,14 +259,14 @@ export function FestivalMap({ facilities, selected, onPick, lang = "ro", variant
         <svg viewBox={`${view.x - view.w * BLEED.x} ${view.y - view.h * BLEED.top} ${view.w * (1 + 2 * BLEED.x)} ${view.h * (1 + BLEED.top + BLEED.bottom)}`} preserveAspectRatio="xMidYMid meet" className="absolute block" style={{ left: `${-BLEED.x * 100}%`, right: `${-BLEED.x * 100}%`, top: `${-BLEED.top * 100}%`, bottom: `${-BLEED.bottom * 100}%`, width: `${(1 + 2 * BLEED.x) * 100}%`, height: `${(1 + BLEED.top + BLEED.bottom) * 100}%`, overflow: "hidden", textRendering: "geometricPrecision" }} role="img" aria-label={`${layout.name} · map`}>
           <BaseMap venue={venue}/>
           {/* opt-in location density (ops): blurred cells, never individual points */}
-          {density && density.cells.length > 0 && <g pointerEvents="none" data-testid="density-layer">
+          {!flowOn && density && density.cells.length > 0 && <g pointerEvents="none" data-testid="density-layer">
             <defs><filter id={blurId} x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation={density.cellSize * .42}/></filter></defs>
             <g filter={`url(#${blurId})`} opacity={.8}>
               {density.cells.map((c) => <rect key={`${c.x},${c.y}`} x={c.x - .5} y={c.y - .5} width={density.cellSize + 1} height={density.cellSize + 1} fill={DENSITY_COLORS[c.level]} opacity={.5 + c.level * .12}/>)}
             </g>
           </g>}
           {/* live heat */}
-          {heat && facilities.map((f) => { const m = FACILITIES.find((x) => x.id === f.id); return m && !noData(f.id) && f.waitMin > 3 && f.status !== "closed" ? <circle key={`h${f.id}`} cx={m.x} cy={m.y} r={28 + f.waitMin * 4} fill={waitColor(f.waitMin)} opacity={.22} style={{ mixBlendMode: dark ? "screen" : "multiply" }}/> : null; })}
+          {heat && !flowOn && facilities.map((f) => { const m = FACILITIES.find((x) => x.id === f.id); return m && !noData(f.id) && f.waitMin > 3 && f.status !== "closed" ? <circle key={`h${f.id}`} cx={m.x} cy={m.y} r={28 + f.waitMin * 4} fill={waitColor(f.waitMin)} opacity={.22} style={{ mixBlendMode: dark ? "screen" : "multiply" }}/> : null; })}
           {/* phone redirects the organizer sent (ops) */}
           {redirects.flatMap((r) => r.shares.map((sh) => { const a = FACILITIES.find((x) => x.id === r.fromFacilityId), b = FACILITIES.find((x) => x.id === sh.facilityId); if (!a || !b) return null; const mx = (a.x + b.x) / 2, my = Math.min(a.y, b.y) - 60; return <path key={`arc${r.fromFacilityId}${sh.facilityId}`} d={`M${a.x} ${a.y} Q${mx} ${my} ${b.x} ${b.y}`} fill="none" stroke="var(--color-info)" strokeWidth={u(1.5 + sh.share * 3)} strokeDasharray={`${u(6)} ${u(5)}`}><animate attributeName="stroke-dashoffset" from={u(22)} to="0" dur="1s" repeatCount="indefinite"/></path>; }))}
           {/* open incident clusters (ops) */}
@@ -270,6 +293,7 @@ export function FestivalMap({ facilities, selected, onPick, lang = "ro", variant
           </g>; })}
         </svg>
       </div>
+      {flow && <FlowLayer model={flow} project={projectRef} width={size.w} height={size.h} dark={dark} zoom={pxPerUnit}/>}
       {/* Labels and stage names are drawn flat on top, at the tilted map's projected positions, in screen pixels:
           text never goes through the 3D transform or the zoom, so it stays sharp and the same size at every zoom. */}
       <svg className="pointer-events-none absolute inset-0 block h-full w-full" style={{ overflow: "hidden", textRendering: "geometricPrecision" }} aria-hidden="true">
@@ -292,6 +316,19 @@ export function FestivalMap({ facilities, selected, onPick, lang = "ro", variant
 
     {/* layout badge */}
     {!compact && showBadge && <div className={`pointer-events-none absolute rounded-md border px-2.5 py-1.5 ${chipBase}`} style={{ left: I.left, top: I.top }}><div className="text-[12px] font-extrabold leading-none tracking-wide">{layout.name}</div><div className="mt-1 text-[9.5px] leading-none opacity-75">{layout.tagline[lang]}</div></div>}
+    {/* heat map / people flow switch, and what a dot means */}
+    {!compact && <div className="absolute flex flex-col items-start gap-1.5" style={{ left: I.left, top: I.top + (showBadge ? 46 : 0), maxWidth: `calc(100% - ${I.left + I.right + 48}px)` }}>
+      <div role="radiogroup" aria-label={FLOW_UI.layer[lang]} className={`flex overflow-hidden rounded-md border text-[11.5px] font-bold ${chipBase}`}>
+        {(["heat", "flow"] as const).map((id) => <button key={id} role="radio" aria-checked={layer === id} data-testid={`map-layer-${id}`} onClick={() => setLayer(id)} className={`flex h-8 items-center gap-1.5 px-2.5 ${layer === id ? chipOn : ""}`}>{id === "heat" ? <Flame size={13}/> : <Waves size={13}/>}{FLOW_UI[id][lang]}</button>)}
+      </div>
+      {flow && <div data-testid="flow-legend" className={`rounded-md border px-2.5 py-1.5 text-[11px] leading-snug ${chipBase}`}>
+        {flow.empty ? <span className="opacity-85">{FLOW_UI.empty[lang]}</span> : <>
+          <div className="flex items-center gap-1.5 font-bold"><span className="inline-block h-2 w-2 rounded-full" style={{ background: dark ? "#00ff00" : "#12b312" }}/>{FLOW_UI.perDot[lang].replace("{n}", flow.perDot.toLocaleString(lang === "en" ? "en-GB" : "ro-RO"))}</div>
+          <div className="mt-0.5 font-mono text-[10.5px] opacity-85">{FLOW_UI.counts[lang].replace("{s}", fmtK(flow.standing, lang)).replace("{w}", fmtK(flow.walking, lang))}</div>
+          {variant === "ops" && <div className="mt-0.5 text-[10px] opacity-65">{FLOW_UI.note[lang]}</div>}
+        </>}
+      </div>}
+    </div>}
     {/* camera controls */}
     <div className={`absolute flex flex-col overflow-hidden rounded-md border ${chipBase}`} style={{ right: I.right === 8 ? 8 : 8, top: I.top }}>
       <button aria-label="zoom in" disabled={atMaxZoom} className="grid h-8 w-8 place-items-center disabled:opacity-35" onClick={() => zoomAt(.75)}><Plus size={15}/></button>
@@ -333,4 +370,14 @@ function InfoCard({ item, lang, dark, live, states, t, proof, onClose, venue, bo
   </div>;
 }
 
+const fmtK = (n: number, lang: Lang) => n >= 10000 ? `${Math.round(n / 1000)}k` : n.toLocaleString(lang === "en" ? "en-GB" : "ro-RO");
+const FLOW_UI = {
+  layer: L("Strat hartă", "Map layer", "Слой", "Térképréteg"),
+  heat: L("Hartă termică", "Heat map", "Топлинна карта", "Hőtérkép"),
+  flow: L("Flux oameni", "People flow", "Поток хора", "Embeáramlás"),
+  perDot: L("1 punct ≈ {n} oameni", "1 dot ≈ {n} people", "1 точка ≈ {n} души", "1 pont ≈ {n} ember"),
+  counts: L("{s} pe loc · {w} în mers", "{s} in place · {w} walking", "{s} на място · {w} в движение", "{s} helyben · {w} úton"),
+  note: L("Estimare din cifrele introduse, nu urmărire de persoane", "Estimated from the entered numbers, never tracking people", "Оценка от въведените данни, без проследяване", "Becslés a megadott számokból, nem követés"),
+  empty: L("Încă nu sunt cifre. Introdu date sau apasă un eveniment.", "No numbers yet. Enter data or press an event.", "Още няма данни.", "Még nincs adat."),
+};
 const HERE = { set: { ro: "Sunt aici", en: "I'm here", bg: "Тук съм", hu: "Itt vagyok" }, on: { ro: "Ești aici · apasă ca să oprești", en: "You're here · tap to stop", bg: "Тук сте · докоснете за спиране", hu: "Itt vagy · koppints a leállításhoz" } } as const;

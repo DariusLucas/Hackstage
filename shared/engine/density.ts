@@ -99,8 +99,8 @@ export function moveSpot(spot: SharedSpot, rng: () => number, step = 4) {
 }
 
 /** Where the audience stands relative to the stage marker, and how far it spreads (map units). */
-type Spread = { dx: number; dy: number; sx: number; sy: number };
-const STAGE_CROWD: Record<string, Spread & { back?: Spread }> = {
+export type Spread = { dx: number; dy: number; sx: number; sy: number };
+export const STAGE_CROWD: Record<string, Spread & { back?: Spread }> = {
   // back of the main field reaches the Lidl partner area (map D, ~1119,501)
   main: { dx: 0, dy: -110, sx: 150, sy: 95, back: { dx: 50, dy: -240, sx: 150, sy: 85 } },
   second: { dx: 0, dy: 60, sx: 80, sy: 55 },

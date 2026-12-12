@@ -1,0 +1,3 @@
+import type { DeviceProfile, Lang, TicketType } from "../types";
+import { mulberry32, pick } from "./rng";
+export function createBots(seed=7,count=1200):DeviceProfile[]{const rng=mulberry32(seed),tickets:TicketType[]=["GA","GOLDEN","VIP","CAMPING"],langs:Lang[]=["ro","en","bg","hu"];return Array.from({length:count},(_,i)=>{const r=rng(),ticket:TicketType=r<.70?"GA":r<.81?"GOLDEN":r<.85?"VIP":"CAMPING";return {deviceId:`bot-${i}`,lang:pick(rng,langs),ticket,zoneId:pick(rng,["north","west","center","east"]),consentOps:true,consentMarketing:false,validatedReports:0,totalReports:0,spinsAvailable:0,spinsUsedToday:0,questionsToday:0,reputation:"nou",prizes:[]};});}

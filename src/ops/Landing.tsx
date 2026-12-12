@@ -114,10 +114,10 @@ function SignalFlow() {
         <Node refEl={crowd} label="Public"><Megaphone size={20} className="text-stage-soft" /></Node>
       </div>
       {!reduce && <>
-        <AnimatedBeam {...common} fromRef={sensors} toRef={core} curvature={-40} gradientStartColor="#00f2ea" gradientStopColor="#00ff00" />
-        <AnimatedBeam {...common} fromRef={phones} toRef={core} curvature={40} gradientStartColor="#00f2ea" gradientStopColor="#00ff00" delay={.6} />
-        <AnimatedBeam {...common} fromRef={core} toRef={crews} curvature={-40} gradientStartColor="#00ff00" gradientStopColor="#a259ff" delay={1.6} />
-        <AnimatedBeam {...common} fromRef={core} toRef={crowd} curvature={40} gradientStartColor="#00ff00" gradientStopColor="#a259ff" delay={2.2} />
+        <AnimatedBeam {...common} fromRef={sensors} toRef={core} curvature={-40} gradientStartColor="#00f2ea" gradientStopColor="var(--color-neon)" />
+        <AnimatedBeam {...common} fromRef={phones} toRef={core} curvature={40} gradientStartColor="#00f2ea" gradientStopColor="var(--color-neon)" delay={.6} />
+        <AnimatedBeam {...common} fromRef={core} toRef={crews} curvature={-40} gradientStartColor="var(--color-neon)" gradientStopColor="#a259ff" delay={1.6} />
+        <AnimatedBeam {...common} fromRef={core} toRef={crowd} curvature={40} gradientStartColor="var(--color-neon)" gradientStopColor="#a259ff" delay={2.2} />
       </>}
     </div>
   );
@@ -147,7 +147,7 @@ export default function Landing() {
     <section ref={hero} className="relative isolate overflow-hidden bg-gradient-to-b from-navy via-[#0a1230] to-bg pt-28 lg:pt-32">
       <motion.div aria-hidden style={{ y: beamsY }} className="pointer-events-none absolute inset-0 -z-10">
         <span className="stage-beam animate-beam-sway left-[-4%]" style={beam("-18deg", "2deg")} />
-        <span className="stage-beam animate-beam-sway left-[30%] opacity-60 [animation-delay:-3s]" style={{ ...beam("-6deg", "10deg"), background: "linear-gradient(180deg, rgb(86 255 80 / .2), rgb(0 255 0 / .04) 55%, transparent 80%)" }} />
+        <span className="stage-beam animate-beam-sway left-[30%] opacity-60 [animation-delay:-3s]" style={{ ...beam("-6deg", "10deg"), background: "linear-gradient(180deg, color-mix(in srgb, var(--color-neon) 20%, transparent), color-mix(in srgb, var(--color-neon) 4%, transparent) 55%, transparent 80%)" }} />
         <span className="stage-beam animate-beam-sway right-[-4%] [animation-delay:-6s]" style={beam("16deg", "-4deg")} />
         <Particles className="absolute inset-0" quantity={reduce ? 0 : 70} staticity={50} size={0.55} color="#c39bff" />
       </motion.div>

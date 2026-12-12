@@ -42,6 +42,9 @@ export function Live({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
   // stable order: oldest first, so a new problem never pushes the one you are handling out of place
   const attention = useMemo(() => open.filter(needsAttention).sort((a, b) => a.openedAt - b.openedAt), [open, needsAttention]);
   const quiet = useMemo(() => open.filter((c) => !needsAttention(c)).sort((a, b) => a.openedAt - b.openedAt), [open, needsAttention]);
+  // long queues the crowd hasn't reported yet (no open cluster) still need the organizer
+  const uncovered = useMemo(() => w.facilities.filter((f) => f.waitMin >= ATTENTION_WAIT && !open.some((c) => c.facilityId === f.id)).sort((a, b) => b.waitMin - a.waitMin), [w.facilities, open]);
+  const attentionCount = attention.length + uncovered.length;
   const activeClusterId = attention.some((c) => c.id === expandedClusterId) ? expandedClusterId : (attention[0]?.id ?? "");
   const activeCluster = attention.find((c) => c.id === activeClusterId);
   const mapSelectedId = detailFacilityId || activeCluster?.facilityId || "";
@@ -81,8 +84,8 @@ export function Live({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
           </span>
         </Readout>
         <Readout label="Necesită atenție">
-          <span className={cx("font-display text-[30px] leading-none", attention.length ? "text-warn" : "text-neon")}>{attention.length}</span>
-          <span className="ml-1.5 text-[12px] text-muted">{attention.length === 1 ? "coadă" : "cozi"}</span>
+          <span className={cx("font-display text-[30px] leading-none", attentionCount ? "text-warn" : "text-neon")}>{attentionCount}</span>
+          <span className="ml-1.5 text-[12px] text-muted">{attentionCount === 1 ? "coadă" : "cozi"}</span>
         </Readout>
         <Readout label="Cea mai lungă coadă">
           <span className="font-display text-[30px] leading-none" style={{ color: maxWait >= 15 ? "var(--color-crit)" : maxWait >= 8 ? "var(--color-warn)" : undefined }}>{Math.round(maxWait)}</span>
@@ -249,7 +252,7 @@ export function Live({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
                 <h2 className="h-section">Necesită atenție</h2>
                 <span className="text-[12px] text-muted">cea mai veche sus</span>
               </div>
-              {attention.length ? (
+              {attention.length > 0 && (
                 <AnimatePresence initial={false}>
                   {attention.map((c) => (
                     <motion.div
@@ -264,7 +267,17 @@ export function Live({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
                     </motion.div>
                   ))}
                 </AnimatePresence>
-              ) : (
+              )}
+              {uncovered.map((f) => (
+                <button key={f.id} type="button" onClick={() => setDetailFacilityId(f.id)} className="panel flex w-full items-center justify-between gap-3 rounded-xl border border-line px-3 py-2.5 text-left transition hover:border-line-strong">
+                  <span className="min-w-0">
+                    <span className="block truncate text-[13px] font-semibold">{facilityName(f.id)}</span>
+                    <span className="block text-[11.5px] text-muted">Coadă estimată, fără sesizări încă</span>
+                  </span>
+                  <span className="shrink-0 font-mono text-[13px] font-semibold" style={{ color: f.waitMin >= 15 ? "var(--color-crit)" : "var(--color-warn)" }}>{Math.round(f.waitMin)} min</span>
+                </button>
+              ))}
+              {!attentionCount && (
                 <Card className="flex flex-col items-center justify-center py-8 text-center">
                   <CheckCircle2 size={24} className="text-neon" />
                   <p className="mt-3 text-[15px] font-semibold">Nicio coadă nu are nevoie de tine acum</p>

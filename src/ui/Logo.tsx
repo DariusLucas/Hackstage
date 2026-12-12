@@ -57,7 +57,7 @@ export function PulseMark({ size = 40 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 40 40" aria-hidden="true">
       <rect width="40" height="40" rx="10" fill="#081631" />
-      <path d="M5 22 H14 L17 22 L20 9 L24 31 L27 17 L29 22 H35" fill="none" stroke="#00FF00" strokeWidth="2.6" strokeLinejoin="round" strokeLinecap="round" />
+      <path d="M5 22 H14 L17 22 L20 9 L24 31 L27 17 L29 22 H35" fill="none" stroke="var(--color-neon)" strokeWidth="2.6" strokeLinejoin="round" strokeLinecap="round" />
     </svg>
   );
 }

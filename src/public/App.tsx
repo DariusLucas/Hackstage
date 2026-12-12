@@ -242,7 +242,7 @@ function Hero({lang,next,lineup,clockT}:{lang:Lang;next:PublicState["nextWave"]|
   return <section ref={ref} onPointerMove={onMove} onPointerLeave={() => { mx.set(0); my.set(0); }} className="relative isolate overflow-hidden bg-gradient-to-b from-navy via-[#0a1230] to-bg pb-14 pt-[calc(env(safe-area-inset-top)+92px)] lg:pb-20 lg:pt-32">
     <motion.div aria-hidden style={{ y: beamsY }} className="pointer-events-none absolute inset-0 -z-10">
       <span className="stage-beam animate-beam-sway left-[-6%]" style={{"--beam-from":"-16deg","--beam-to":"2deg"} as CSSProperties}/>
-      <span className="stage-beam animate-beam-sway left-[34%] opacity-70 [animation-delay:-3s]" style={{"--beam-from":"-6deg","--beam-to":"8deg", background:"linear-gradient(180deg, rgb(86 255 80 / .22), rgb(0 255 0 / .05) 55%, transparent 80%)"} as CSSProperties}/>
+      <span className="stage-beam animate-beam-sway left-[34%] opacity-70 [animation-delay:-3s]" style={{"--beam-from":"-6deg","--beam-to":"8deg", background:"linear-gradient(180deg, color-mix(in srgb, var(--color-neon) 22%, transparent), color-mix(in srgb, var(--color-neon) 5%, transparent) 55%, transparent 80%)"} as CSSProperties}/>
       <span className="stage-beam animate-beam-sway right-[-6%] [animation-delay:-6s]" style={{"--beam-from":"14deg","--beam-to":"-3deg"} as CSSProperties}/>
       <Particles className="absolute inset-0" quantity={reduce ? 0 : 46} staticity={60} ease={70} size={0.5} color="#c39bff" refresh={false}/>
     </motion.div>
@@ -258,7 +258,7 @@ function Hero({lang,next,lineup,clockT}:{lang:Lang;next:PublicState["nextWave"]|
         <p className="max-w-sm text-[14px] leading-relaxed text-ink-2">{ended ? t(lang,"endedHint") : t(lang,"waveHint")}</p>
         {ended
           ? <span className="font-mono text-[15px] font-semibold text-neon">{t(lang,"endedAgo",{n:Math.max(1,Math.floor(Math.abs(next?.inMin ?? 0)))}).toLowerCase()}</span>
-          : <div className="ml-auto text-right"><span className="block text-[12px] text-muted">{t(lang,"ends")}</span><strong className="font-mono text-[34px] font-semibold leading-none text-neon [text-shadow:0_0_24px_rgb(0_255_0_/_.35)]">{mm}:{ss}</strong></div>}
+          : <div className="ml-auto text-right"><span className="block text-[12px] text-muted">{t(lang,"ends")}</span><strong className="font-mono text-[34px] font-semibold leading-none text-neon [text-shadow:0_0_24px_color-mix(in_srgb,var(--color-neon)_35%,transparent)]">{mm}:{ss}</strong></div>}
       </div>
     </motion.div>
     {upcoming.length > 1 && <div className="relative mt-8 border-y border-line bg-bg/40 backdrop-blur-sm lg:mt-12">

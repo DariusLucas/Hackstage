@@ -97,8 +97,10 @@
 
 :root {
   color-scheme: dark;
+  /* the accent crossfades when the festival changes (see [data-venue] below) */
+  transition: --color-neon .6s ease, --color-neon-soft .6s ease, --color-neon-dim .6s ease, --color-on-neon .6s ease;
   /* v3 "control room": crisp 1px rings instead of blurred glows; no drop shadows on panels */
-  --glow-neon: 0 0 0 1px rgb(0 255 0 / 0.55);
+  --glow-neon: 0 0 0 1px color-mix(in srgb, var(--color-neon) 55%, transparent);
   --glow-crit: 0 0 0 1px rgb(255 45 45 / 0.6);
   --shadow-card: none;
   --glow-stage: 0 0 0 1px rgb(162 89 255 / 0.55);
@@ -115,6 +117,19 @@ body {
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   font-feature-settings: "tnum" 1; /* tabular numbers everywhere: waits/clock never jitter */
+}
+
+/* Festival theme. Beach, Please! = laser lime (the defaults above). NIBIRU = its neon pink.
+   Only the brand accent changes: queue status colours (ok / warn / crit) and the map's own colours stay put. */
+@property --color-neon { syntax: "<color>"; inherits: true; initial-value: #00ff00; }
+@property --color-neon-soft { syntax: "<color>"; inherits: true; initial-value: #56ff50; }
+@property --color-neon-dim { syntax: "<color>"; inherits: true; initial-value: #0a3d12; }
+@property --color-on-neon { syntax: "<color>"; inherits: true; initial-value: #04120a; }
+:root[data-venue="nibiru"] {
+  --color-neon: #ff2e93;        /* NIBIRU neon pink (the map's #e5007e, lifted for a dark screen) */
+  --color-neon-soft: #ff7cc0;
+  --color-neon-dim: #4a0b2c;
+  --color-on-neon: #1a0410;
 }
 
 /* Display headings: condensed, uppercase, tight */
@@ -166,7 +181,7 @@ body {
   position: fixed; inset: 0; pointer-events: none; z-index: 0;
   background:
     radial-gradient(60vmax 40vmax at 12% -8%, rgb(162 89 255 / 0.16), transparent 62%),
-    radial-gradient(50vmax 36vmax at 100% 110%, rgb(0 255 0 / 0.06), transparent 60%),
+    radial-gradient(50vmax 36vmax at 100% 110%, color-mix(in srgb, var(--color-neon) 6%, transparent), transparent 60%),
     radial-gradient(80vmax 50vmax at 50% 120%, rgb(22 39 90 / 0.55), transparent 70%);
 }
 

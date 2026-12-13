@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { motion, useReducedMotion, useSpring } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion, useSpring } from "motion/react";
+import { Check, Plus, Trash2 } from "lucide-react";
+import { hasDefaultName } from "@shared/engine/wheel";
 import type { Prize } from "@shared/types";
+import type { PrizeEdit } from "@shared/engine/wheel";
 import { useOpsPulse } from "../data";
 import { Card, cx, Eyebrow } from "../kit/primitives";
 import { CountUp } from "../kit/CountUp";
@@ -9,10 +12,10 @@ import { useOpsLang, type OpsLang } from "../i18n";
 
 const L = {
   ro: { waiting: "Se așteaptă următorul spin", title: "Roata Pulse", sub: "raportări validate → recompense", active: "Roata activă", spins: "Spinuri azi", awarded: "premii acordate", costBudget: "Cost azi · buget", of: (n: string) => `din ${n} lei`, budget: "buget", costSpin: "Cost estimat / spin", eligible: "șanse eligibile, live", deviceCap: "Plafon dispozitiv", perDay: "spinuri / zi",
-    oddsTitle: "Probabilități și stoc", oddsSub: "Greutatea reglează șansa; stocul și plafonul pe zi reglează câte premii se dau.", thresholds: (a: number, b: number) => `Praguri: ${a} · bonus la ${b}`, cols: ["Premiu", "Partener", "Greutate", "Șansă", "Stoc", "Câștigate / plafon", "Cost"], guaranteed: "GARANTAT · COST 0", weight: "Greutate", stock: "Stoc", cap: "Plafon pe zi", unlimited: "∞ nelimitat",
+    oddsTitle: "Probabilități și stoc", oddsSub: "Greutatea reglează șansa; stocul și plafonul pe zi reglează câte premii se dau.", thresholds: (a: number, b: number) => `Praguri: ${a} · bonus la ${b}`, cols: ["Premiu", "Partener", "Greutate", "Șansă", "Stoc", "Câștigate / plafon", "Cost", ""], name: "Nume", remove: "Șterge", sure: "Sigur?", add: "Adaugă", newName: "Nume premiu nou", partnerOpt: "Partener", guaranteed: "GARANTAT · COST 0", weight: "Greutate", stock: "Stoc", cap: "Plafon pe zi", unlimited: "∞ nelimitat",
     wheel: "Roată live", spinning: "se învârte…", idle: "în așteptare", lastWin: "Ultimul câștig", settings: "Setări roată", perDevice: "Spinuri / zi / dispozitiv", rules: "Regulament public ↗", locale: "ro-RO" },
   en: { waiting: "Waiting for the next spin", title: "Pulse wheel", sub: "validated reports → rewards", active: "Wheel on", spins: "Spins today", awarded: "prizes given", costBudget: "Cost today · budget", of: (n: string) => `of ${n} lei`, budget: "budget", costSpin: "Expected cost / spin", eligible: "eligible odds, live", deviceCap: "Device cap", perDay: "spins / day",
-    oddsTitle: "Odds and stock", oddsSub: "Weight sets the chance; stock and daily cap set how many prizes go out.", thresholds: (a: number, b: number) => `Thresholds: ${a} · bonus at ${b}`, cols: ["Prize", "Partner", "Weight", "Chance", "Stock", "Won / cap", "Cost"], guaranteed: "GUARANTEED · COST 0", weight: "Weight", stock: "Stock", cap: "Daily cap", unlimited: "∞ unlimited",
+    oddsTitle: "Odds and stock", oddsSub: "Weight sets the chance; stock and daily cap set how many prizes go out.", thresholds: (a: number, b: number) => `Thresholds: ${a} · bonus at ${b}`, cols: ["Prize", "Partner", "Weight", "Chance", "Stock", "Won / cap", "Cost", ""], name: "Name", remove: "Remove", sure: "Sure?", add: "Add", newName: "New prize name", partnerOpt: "Partner", guaranteed: "GUARANTEED · COST 0", weight: "Weight", stock: "Stock", cap: "Daily cap", unlimited: "∞ unlimited",
     wheel: "Live wheel", spinning: "spinning…", idle: "waiting", lastWin: "Last win", settings: "Wheel settings", perDevice: "Spins / day / device", rules: "Public rules ↗", locale: "en-GB" },
 };
 
@@ -22,7 +25,7 @@ const SHORT: Record<OpsLang, Record<string, string>> = {
   ro: { fast_lane: "Fast Lane", nibiru: "NIBIRU", disc5: "Reducere 5%", drink: "Băutură -50%", stickers: "Stickere", badge: "Badge" },
   en: { fast_lane: "Fast Lane", nibiru: "NIBIRU", disc5: "5% off", drink: "Drink -50%", stickers: "Stickers", badge: "Badge" },
 };
-const shortName = (p: Prize, lang: OpsLang) => SHORT[lang][p.id] ?? (p.name[lang].length > 14 ? `${p.name[lang].slice(0, 13).trim()}…` : p.name[lang]);
+const shortName = (p: Prize, lang: OpsLang) => (hasDefaultName(p.id, p.name[lang]) ? SHORT[lang][p.id] : undefined) ?? (p.name[lang].length > 14 ? `${p.name[lang].slice(0, 13).trim()}…` : p.name[lang]);
 const polar = (cx: number, cy: number, r: number, a: number) => [cx + r * Math.cos((a - 90) * Math.PI / 180), cy + r * Math.sin((a - 90) * Math.PI / 180)] as const;
 const wedge = (cx: number, cy: number, r: number, a0: number, a1: number) => { const [x0, y0] = polar(cx, cy, r, a0), [x1, y1] = polar(cx, cy, r, a1); return `M ${cx} ${cy} L ${x0} ${y0} A ${r} ${r} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${x1} ${y1} Z`; };
 
@@ -41,6 +44,9 @@ export function Wheel({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
   }));
   const cost = odds.reduce((n, p) => n + (p.probability / 100) * p.unitCostLei, 0);
   const spins = wheel.prizes.reduce((n, p) => n + p.wonToday, 0);
+  const edit = (id: string, patch: Omit<PrizeEdit, "id">) => pulse.updateWheel({ prizes: [{ id, ...patch }] });
+  const remove = (id: string) => pulse.updateWheel({ replace: true, prizes: wheel.prizes.filter((p) => p.id !== id).map((p) => ({ id: p.id })) });
+  const add = (n: NewPrize) => pulse.updateWheel({ replace: true, prizes: [...wheel.prizes.map((p) => ({ id: p.id })), { id: `p-${Date.now().toString(36)}`, ...n }] });
 
   const [angle, setAngle] = useState(0);
   const [spinning, setSpinning] = useState(false);
@@ -136,78 +142,52 @@ export function Wheel({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
               <div className="font-mono text-[11px] text-muted">{t.thresholds(wheel.thresholds[0], wheel.thresholds[1])}</div>
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[680px] text-left text-xs">
+              <table className="w-full min-w-[780px] text-left text-xs">
                 <thead className="label-mono border-b border-line bg-surface-2/60">
                   <tr>
                     {t.cols.map((x) => (
-                      <th key={x} className="px-3 py-3">{x}</th>
+                      <th key={x} className="px-2 py-3">{x}</th>
                     ))}
                   </tr>
                 </thead>
                 <tbody>
+                  <AnimatePresence initial={false}>
                   {odds.map((p) => {
                     const capPct = p.isFallback ? 0 : Math.min(100, (p.wonToday / Math.max(1, p.dailyCap)) * 100);
                     return (
-                      <tr key={p.id} className="border-t border-line transition hover:bg-surface-2">
-                        <td className="px-3 py-3 font-semibold text-ink">
-                          <span className="mr-2 inline-block h-2 w-2 rounded-full align-middle" style={{ background: p.color }} />
-                          {p.name[lang]}
-                          {p.isFallback && <div className="mt-0.5 font-mono text-[9.5px] text-neon">{t.guaranteed}</div>}
+                      <motion.tr key={p.id} layout initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, x: 24 }} transition={{ duration: .22 }} className="group border-t border-line transition-colors hover:bg-surface-2">
+                        <td className="px-2 py-2.5 font-semibold text-ink">
+                          <div className="flex items-center gap-2">
+                            <span className="inline-block h-2 w-2 shrink-0 rounded-full" style={{ background: p.color }} />
+                            <TextCell value={p.name[lang]} label={`${t.name} ${p.name[lang]}`} onCommit={(name) => edit(p.id, { name })} className="w-40 font-semibold" />
+                          </div>
+                          {p.isFallback && <div className="ml-4 mt-0.5 font-mono text-[9.5px] text-neon">{t.guaranteed}</div>}
                         </td>
-                        <td className="px-3 text-muted">{p.partner ?? "—"}</td>
-                        <td className="px-3">
-                          <input
-                            aria-label={`${t.weight} ${p.name[lang]}`}
-                            type="number"
-                            min="0"
-                            value={p.weight}
-                            onChange={(e) => pulse.updateWheel({ prizes: wheel.prizes.map((x) => ({ ...x, weight: x.id === p.id ? Math.max(0, +e.target.value) : x.weight })) })}
-                            className="w-16 rounded border border-line bg-surface-2 p-2 text-right font-mono"
-                          />
-                        </td>
-                        <td className="px-3 font-mono text-neon"><CountUp value={p.probability} format="pct1" /></td>
-                        <td className="px-3">
-                          {p.isFallback ? (
-                            <span className="font-mono text-xs text-muted">{t.unlimited}</span>
-                          ) : (
-                            <input
-                              aria-label={`${t.stock} ${p.name[lang]}`}
-                              type="number"
-                              min="0"
-                              value={p.stock}
-                              onChange={(e) => pulse.updateWheel({ prizes: wheel.prizes.map((x) => ({ ...x, stock: x.id === p.id ? Math.max(0, +e.target.value) : x.stock })) })}
-                              className="w-24 rounded border border-line bg-surface-2 p-2 text-right font-mono"
-                            />
-                          )}
-                        </td>
-                        <td className="px-3 font-mono">
-                          {p.isFallback ? (
-                            <span>{p.wonToday} / ∞</span>
-                          ) : (
+                        <td className="px-2"><TextCell value={p.partner ?? ""} placeholder="—" label={`${t.cols[1]} ${p.name[lang]}`} onCommit={(partner) => edit(p.id, { partner })} allowEmpty className="w-20 text-muted" /></td>
+                        <td className="px-2"><NumCell value={p.weight} label={`${t.weight} ${p.name[lang]}`} onChange={(weight) => edit(p.id, { weight })} /></td>
+                        <td className="px-2 font-mono text-neon"><CountUp value={p.probability} format="pct1" /></td>
+                        <td className="px-2">{p.isFallback ? <span className="font-mono text-xs text-muted">{t.unlimited}</span> : <NumCell value={p.stock} label={`${t.stock} ${p.name[lang]}`} onChange={(stock) => edit(p.id, { stock })} wide />}</td>
+                        <td className="px-2 font-mono">
+                          {p.isFallback ? <span>{p.wonToday} / ∞</span> : (
                             <div className="flex items-center gap-2">
-                              <span className="tabular-nums">{p.wonToday} /</span>
-                              <input
-                                aria-label={`${t.cap} ${p.name[lang]}`}
-                                type="number"
-                                min="0"
-                                value={p.dailyCap}
-                                onChange={(e) => pulse.updateWheel({ prizes: wheel.prizes.map((x) => ({ ...x, dailyCap: x.id === p.id ? Math.max(0, +e.target.value) : x.dailyCap })) })}
-                                className="w-16 rounded border border-line bg-surface-2 p-2 text-right font-mono"
-                              />
-                              <div className="h-1.5 w-12 overflow-hidden rounded-full bg-surface-3">
-                                <div
-                                  className={cx("h-full rounded-full", capPct >= 100 ? "bg-crit" : capPct >= 80 ? "bg-warn" : "bg-neon")}
-                                  style={{ width: `${capPct}%` }}
-                                />
+                              <span className="whitespace-nowrap tabular-nums">{p.wonToday} /</span>
+                              <NumCell value={p.dailyCap} label={`${t.cap} ${p.name[lang]}`} onChange={(dailyCap) => edit(p.id, { dailyCap })} />
+                              <div className="hidden h-1.5 w-8 overflow-hidden rounded-full bg-surface-3 2xl:block">
+                                <div className={cx("h-full rounded-full", capPct >= 100 ? "bg-crit" : capPct >= 80 ? "bg-warn" : "bg-neon")} style={{ width: `${capPct}%` }} />
                               </div>
                             </div>
                           )}
                         </td>
-                        <td className="px-3 font-mono">{p.unitCostLei} lei</td>
-                      </tr>
+                        <td className="px-2 font-mono">{p.isFallback ? "0 lei" : <span className="flex items-center gap-1"><NumCell value={p.unitCostLei} label={`${t.cols[6]} ${p.name[lang]}`} onChange={(unitCostLei) => edit(p.id, { unitCostLei })} /> lei</span>}</td>
+                        <td className="w-10 pr-3 text-right">{!p.isFallback && <RemoveButton label={`${t.remove} ${p.name[lang]}`} confirm={t.sure} onRemove={() => remove(p.id)} />}</td>
+                      </motion.tr>
                     );
                   })}
+                  </AnimatePresence>
                 </tbody>
+                <tfoot>
+                  <AddRow t={t} onAdd={add} />
+                </tfoot>
               </table>
             </div>
           </Card>
@@ -265,5 +245,54 @@ export function Wheel({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
         </div>
       </div>
     </div>
+  );
+}
+
+type NewPrize = { name: string; partner?: string; weight: number; stock: number; dailyCap: number; unitCostLei: number };
+const inputCls = "rounded border border-line bg-surface-2 p-2 font-mono text-ink outline-none transition-colors focus:border-neon/60";
+
+/** Number cell: sends every change straight away (same as before). */
+function NumCell({ value, label, onChange, wide = false }: { value: number; label: string; onChange: (v: number) => void; wide?: boolean }) {
+  return <input aria-label={label} type="number" min="0" value={value} onChange={(e) => onChange(Math.max(0, +e.target.value || 0))} className={cx(inputCls, "text-right", wide ? "w-[72px]" : "w-14")} />;
+}
+
+/** Text cell: edited locally, saved on Enter or when you leave the field (Esc cancels), so a half-typed name never reaches the phones. */
+function TextCell({ value, label, onCommit, className = "", placeholder, allowEmpty = false }: { value: string; label: string; onCommit: (v: string) => void; className?: string; placeholder?: string; allowEmpty?: boolean }) {
+  const [draft, setDraft] = useState(value);
+  const [focused, setFocused] = useState(false);
+  useEffect(() => { if (!focused) setDraft(value); }, [value, focused]);
+  const commit = () => { const v = draft.trim(); if (v !== value && (v || allowEmpty)) onCommit(v); else setDraft(value); };
+  return <input aria-label={label} value={draft} placeholder={placeholder} maxLength={60} onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); commit(); }} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); if (e.key === "Escape") { setDraft(value); (e.target as HTMLInputElement).blur(); } }} className={cx("rounded border border-transparent bg-transparent px-1.5 py-1 text-ink outline-none transition-colors hover:border-line focus:border-neon/60 focus:bg-surface-2", className)} />;
+}
+
+/** Two taps to remove: the first arms it ("Sure?"), it disarms after 3 s. */
+function RemoveButton({ label, confirm, onRemove }: { label: string; confirm: string; onRemove: () => void }) {
+  const [armed, setArmed] = useState(false);
+  useEffect(() => { if (!armed) return; const id = window.setTimeout(() => setArmed(false), 3000); return () => clearTimeout(id); }, [armed]);
+  return <button type="button" aria-label={label} title={label} onClick={() => (armed ? onRemove() : setArmed(true))} className={cx("inline-flex h-8 items-center justify-center gap-1 rounded-md border px-2 text-[11px] font-semibold transition-colors", armed ? "border-crit/60 bg-crit/15 text-crit" : "border-transparent text-muted opacity-60 hover:border-line hover:text-crit group-hover:opacity-100")}>
+    <Trash2 size={14} />{armed && confirm}
+  </button>;
+}
+
+function AddRow({ t, onAdd }: { t: (typeof L)[OpsLang]; onAdd: (n: NewPrize) => void }) {
+  const empty = { name: "", partner: "", weight: "", stock: "", dailyCap: "", unitCostLei: "" };
+  const [f, setF] = useState(empty);
+  const num = (v: string) => Math.max(0, +v || 0);
+  const ok = f.name.trim().length > 0;
+  const submit = () => { if (!ok) return; onAdd({ name: f.name.trim(), partner: f.partner.trim() || undefined, weight: num(f.weight), stock: num(f.stock), dailyCap: num(f.dailyCap), unitCostLei: num(f.unitCostLei) }); setF(empty); };
+  const field = (k: keyof typeof empty, label: string, cls: string, type = "number") => <input aria-label={label} placeholder={type === "number" ? "0" : label} type={type} min="0" value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} onKeyDown={(e) => e.key === "Enter" && submit()} className={cx(inputCls, type === "number" ? "text-right" : "font-sans", cls)} />;
+  return (
+    <tr className="border-t border-dashed border-line-strong bg-neon/[.03]">
+      <td className="px-2 py-2.5"><div className="flex items-center gap-2"><Plus size={14} className="shrink-0 text-neon" />{field("name", t.newName, "w-40", "text")}</div></td>
+      <td className="px-2">{field("partner", t.partnerOpt, "w-20", "text")}</td>
+      <td className="px-2">{field("weight", t.weight, "w-14")}</td>
+      <td className="px-2 font-mono text-muted">—</td>
+      <td className="px-2">{field("stock", t.stock, "w-[72px]")}</td>
+      <td className="px-2"><div className="flex items-center gap-2"><span className="whitespace-nowrap font-mono">0 /</span>{field("dailyCap", t.cap, "w-14")}</div></td>
+      <td className="px-2"><span className="flex items-center gap-1 font-mono">{field("unitCostLei", t.cols[6], "w-14")} lei</span></td>
+      <td className="pr-3 text-right">
+        <button type="button" onClick={submit} disabled={!ok} title={t.add} aria-label={t.add} className="inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-md bg-neon px-2.5 text-[11.5px] font-bold text-on-neon transition disabled:cursor-not-allowed disabled:opacity-30 hover:shadow-[0_0_18px_-6px_var(--color-neon)]"><Check size={14} />{t.add}</button>
+      </td>
+    </tr>
   );
 }

@@ -2,14 +2,12 @@ import type { CSSProperties, ReactNode } from "react";
 import { motion, useReducedMotion, type Variants } from "motion/react";
 import { NavLink } from "react-router-dom";
 import type { LucideIcon } from "lucide-react";
-import { BorderBeam } from "@/components/magicui/border-beam";
 import { cx } from "../kit/primitives";
 
 /**
  * Sidebar / tab-bar button for the ops dashboard: a lit "mixing desk key".
  * Idle: a dark glass keycap with a 1px top light. Hover: the key lifts and the icon does its own small move.
- * Active: the keycap fills with the section's accent, a light beam runs around the tile and a glowing
- * marker slides along the rail edge to it. Each section has its own accent; Live always uses the festival
+ * Active: only the keycap itself fills with the section's accent (no tile wash, no rail marker: Mihai 2026-12-13). Each section has its own accent; Live always uses the festival
  * accent (lime on Beach, Please!, pink on NIBIRU), and Roata gets the wheel's own colours.
  */
 export type NavMotion = "pulse" | "slide" | "check" | "spin" | "alert" | "rain" | "bars" | "play";
@@ -73,26 +71,6 @@ export function NavKey({ to, label, title, Icon, active, compact = false, badge,
         whileTap={reduce ? undefined : { scale: .95 }}
         className={cx("relative flex w-full flex-col items-center justify-center rounded-2xl transition-colors", compact ? "h-[62px] gap-1" : "h-[70px] gap-1.5", "group-focus-visible:ring-2 group-focus-visible:ring-[var(--acc)]")}
       >
-        {/* sliding wash + rail marker for the active section */}
-        {active && (
-          <>
-            <motion.span
-              layoutId={compact ? "ops-key-wash-m" : "ops-key-wash"}
-              transition={reduce ? { duration: 0 } : spring}
-              className="absolute -z-10 overflow-hidden rounded-2xl"
-              style={{ inset: compact ? "4px 8px" : 0, background: "radial-gradient(120% 90% at 50% 0%, color-mix(in srgb, var(--acc) 16%, transparent), color-mix(in srgb, var(--acc) 4%, transparent) 70%)", boxShadow: "inset 0 0 0 1px color-mix(in srgb, var(--acc) 22%, transparent)" }}
-            >
-              {!reduce && !compact && <BorderBeam size={46} duration={5} borderWidth={1.5} colorFrom={accent.color} colorTo="transparent" />}
-            </motion.span>
-            <motion.span
-              layoutId={compact ? "ops-key-mark-m" : "ops-key-mark"}
-              transition={reduce ? { duration: 0 } : spring}
-              className={cx("absolute rounded-full", compact ? "left-1/2 top-0 h-[3px] w-7 -translate-x-1/2" : "-left-2 top-1/2 h-8 w-[3px] -translate-y-1/2")}
-              style={{ background: "var(--acc)", boxShadow: "0 0 12px 1px var(--acc), 0 0 2px var(--acc)" }}
-            />
-          </>
-        )}
-
         {/* the keycap */}
         <motion.span
           variants={{ rest: { y: 0 }, hover: { y: -2 } }}
@@ -105,7 +83,7 @@ export function NavKey({ to, label, title, Icon, active, compact = false, badge,
             borderColor: active ? "color-mix(in srgb, var(--acc) 70%, white 10%)" : "var(--color-line-strong)",
             background: active ? accent.fill : "linear-gradient(180deg, var(--color-surface-3), var(--color-surface))",
             boxShadow: active
-              ? "0 6px 22px -6px var(--acc), inset 0 1px 0 rgb(255 255 255 / .45), inset 0 -2px 0 rgb(0 0 0 / .18)"
+              ? "inset 0 1px 0 rgb(255 255 255 / .45), inset 0 -2px 0 rgb(0 0 0 / .18)"
               : "inset 0 1px 0 rgb(200 215 255 / .08), 0 2px 0 rgb(0 0 0 / .35)",
           }}
         >
@@ -131,7 +109,6 @@ export function NavKey({ to, label, title, Icon, active, compact = false, badge,
 
         <span
           className={cx("max-w-full truncate px-1 font-semibold leading-none tracking-[.02em] transition-colors duration-200", compact ? "text-[10px]" : "text-[10.5px]", active ? "text-ink" : "text-muted group-hover:text-ink-2")}
-          style={active ? { textShadow: "0 0 14px color-mix(in srgb, var(--acc) 70%, transparent)" } : undefined}
         >
           {label}
         </span>

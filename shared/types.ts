@@ -292,6 +292,9 @@ export interface WheelConfig {
   enabled: boolean;
 }
 
+/** Organizer change from the Roata page. With `replace`, `prizes` is the whole list (adds new ids, drops missing ones). */
+export type WheelUpdate = Partial<Pick<WheelConfig, "dailyBudgetLei" | "spinsPerDayCap" | "enabled">> & { replace?: boolean; prizes?: ({ id: string; name?: string; partner?: string } & Partial<Pick<Prize, "weight" | "stock" | "unitCostLei" | "dailyCap">>)[] };
+
 export interface SpinResult {
   prizeId: string;
   token: string;  // short redeem code, e.g. "PLS-7KQ2"
@@ -466,7 +469,7 @@ export interface ClientToServer {
   "ops:planb:toggle": (p: { compensationId: string; enabled: boolean }) => void;
   "ops:planb:approve": (p: { messageIndex: number }) => void;
   "ops:planb:send": () => void;
-  "ops:wheel:update": (p: Partial<Pick<WheelConfig, "dailyBudgetLei" | "spinsPerDayCap" | "enabled">> & { prizes?: Pick<Prize, "id" | "weight" | "stock" | "unitCostLei" | "dailyCap">[] }) => void;
+  "ops:wheel:update": (p: WheelUpdate) => void;
   "ops:ab:run": (p: { kind: FacilityKind }) => void;
   "ops:demo": (a: DemoAction) => void;
   "ops:venue": (p: { venueId: VenueId }) => void; // switch the live layout (resets the world)

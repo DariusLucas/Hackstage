@@ -7,6 +7,7 @@ import { ArrowLeft, Disc3, X } from "lucide-react";
 import type { Lang, Prize, SpinResult } from "@shared/types";
 import type { PublicPulse } from "@/lib/usePublicPulse";
 import { t } from "./i18n";
+import { hasDefaultName } from "@shared/engine/wheel";
 import { BorderBeam } from "@/components/magicui/border-beam";
 import { ShimmerButton } from "@/components/magicui/shimmer-button";
 
@@ -22,7 +23,7 @@ const RO_SHORT_LABELS: Record<string, string> = {
 };
 
 function wheelSliceLabel(id: string, text: string, lang: Lang): string {
-  if (lang === "ro" && RO_SHORT_LABELS[id]) return RO_SHORT_LABELS[id];
+  if (lang === "ro" && RO_SHORT_LABELS[id] && hasDefaultName(id, text)) return RO_SHORT_LABELS[id];
   if (text.length <= 14) return text;
   const cut = text.slice(0, 14);
   const space = cut.lastIndexOf(" ");

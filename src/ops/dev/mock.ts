@@ -1,6 +1,8 @@
 ﻿import { useEffect, useState } from "react";
 import type { AbRun, DemoAction, IncidentCluster, PlanBResult, PostEventReport, RedirectPreview, WorldSnapshot } from "@shared/types";
 import type { VenueId } from "@shared/types";
+import type { WheelUpdate } from "@shared/types";
+import { applyPrizeEdits } from "@shared/engine/wheel";
 import { DEMO_START_T, FACILITIES, LINEUP, VENUE_ID, setVenue } from "@shared/venue";
 
 const l = (ro: string, en = ro) => ({ ro, en, bg: ro, hu: ro });
@@ -71,7 +73,7 @@ export function useMockOpsPulse() {
     if (a.type === "fire_question") return { ...w, stats: { ...w.stats, questionsSentTonight: w.stats.questionsSentTonight + w.stats.humanDevices }, recentFeed: [{ id: `question-${Date.now()}`, at: w.clock.t, type: "question", text: "Întrebare trimisă celor 12 jurați · WC Berărie" }, ...w.recentFeed] };
     return w;
   });
-  const updateWheel = (p: Partial<{ dailyBudgetLei: number; spinsPerDayCap: number; enabled: boolean; prizes: { id: string; weight: number; stock: number; unitCostLei: number; dailyCap: number }[] }>) => setWorld(w => ({ ...w, wheel: { ...w.wheel, ...p, prizes: p.prizes ? w.wheel.prizes.map(prize => ({ ...prize, ...p.prizes!.find(x => x.id === prize.id) })) : w.wheel.prizes } }));
+  const updateWheel = (p: WheelUpdate) => setWorld(w => { const wheel = structuredClone(w.wheel); const { prizes, replace, ...rest } = p; Object.assign(wheel, rest); if (prizes) applyPrizeEdits(wheel, prizes, !!replace); return { ...w, wheel }; });
   return {
     ready: true, feed: world.feed, connected: world.feed === "live", world, history, publicUrl: window.location.origin, aiEnabled: true,
     aiModel: undefined as string | undefined,

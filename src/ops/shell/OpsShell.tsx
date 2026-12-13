@@ -100,7 +100,8 @@ function OpsShellContent({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
   const lang = useOpsLang();
   const M = useMT();
   const w = pulse.world ?? createMockWorld();
-  const manualOn = !!w.manual?.on;
+  // Before the first snapshot arrives, show the manual nav so the old full nav never flashes.
+  const manualOn = pulse.world ? !!w.manual?.on : true;
   const nav = manualOn ? manualNav(M.nav, T.nav) : navFor(T.nav, M.nav);
   const [floating, setFloating] = useState(false);
   const [reporting, setReporting] = useState(false);

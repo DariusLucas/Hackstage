@@ -451,6 +451,8 @@ export interface ClientToServer {
   "profile:update": (p: Partial<Pick<DeviceProfile, "lang" | "ticket" | "zoneId" | "consentOps" | "consentMarketing" | "consentLocation">>) => void;
   report: (p: { reportId: string; facilityId: string; level: QueueLevel; questionId?: string; clientAt: number; offlineQueued?: boolean }) => void;
   spin: (ack: (r: { ok: true; result: SpinResult; prize: Prize } | { ok: false; reason: string }) => void) => void;
+  /** jury demo: give this phone one spin now (skips the 3 confirmed reports) */
+  "spin:demo": (ack: (r: { ok: boolean }) => void) => void;
 
   "ops:cluster:assign": (p: { clusterId: string; team: string }) => void;
   "ops:cluster:resolve": (p: { clusterId: string }) => void;

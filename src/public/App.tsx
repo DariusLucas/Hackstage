@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useMotionValue, useMotionValueEvent, useReducedMotion, useScroll, useSpring, useTransform } from "motion/react";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Activity, Check, CheckCircle2, ChevronRight, Clock3, Disc3, EyeOff, Grid3x3, MapPin, ShieldCheck, Trash2, Users, WifiOff, X } from "lucide-react";
 import { FACILITIES, LINEUP, STAGES, VENUES, VENUE_IDS, ZONES } from "@shared/venue";
 import { FestivalMap } from "@/ui/map/FestivalMap";
@@ -170,7 +170,7 @@ function PhoneApp({pulse}:{pulse:PublicPulse}) {
         {statusLine && <div className="mb-3">{statusLine}</div>}
         {/* Phone: reward, map, queues, inbox in one column. Desktop: everything left, the map sticky on the right. */}
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] lg:gap-x-8">
-          <div className="flex min-w-0 flex-col gap-3 lg:col-start-1"><RewardStrip lang={lang} spins={spins} filled={state?.myReports?.toward ?? 0} onReport={()=>setReporting(true)}/>{manual && hereId ? <ManualIntro lang={lang} hereName={FACILITIES.find(f=>f.id===hereId)?.name[lang]} onStop={()=>setHere(null)}/> : null}</div>
+          <div className="flex min-w-0 flex-col gap-3 lg:col-start-1"><RewardStrip lang={lang} spins={spins} filled={state?.myReports?.toward ?? 0} onReport={()=>setReporting(true)} onSimulate={pulse.demoSpin}/>{manual && hereId ? <ManualIntro lang={lang} hereName={FACILITIES.find(f=>f.id===hereId)?.name[lang]} onStop={()=>setHere(null)}/> : null}</div>
           <section className="panel min-w-0 overflow-hidden rounded-2xl border border-line lg:sticky lg:top-20 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:self-start">
             <div className="flex items-center justify-between px-4 pt-4"><h2 className="text-[17px] font-semibold">{t(lang,"map")}</h2>{previewing ? <span className="text-[11px] font-medium text-info">{t(lang,"preview")}</span> : <span className="flex items-center gap-1.5 text-[11px] font-medium text-neon"><i className="h-1.5 w-1.5 animate-live rounded-full bg-neon"/>live</span>}</div>
             <VenueSwitch pulse={pulse} lang={lang}/>
@@ -305,14 +305,26 @@ function Hero({lang,next,lineup,clockT}:{lang:Lang;next:PublicState["nextWave"]|
 }
 
 /** Progress to the next wheel spin, or the spin button once one is unlocked. */
-function RewardStrip({lang,spins,filled,onReport}:{lang:Lang;spins:number;filled:number;onReport:()=>void}) {
+const SIMULATE: Record<Lang, string> = { ro: "Simulează roata", en: "Simulate wheel", bg: "Симулирай колелото", hu: "Kerék szimuláció" };
+
+function RewardStrip({lang,spins,filled,onReport,onSimulate}:{lang:Lang;spins:number;filled:number;onReport:()=>void;onSimulate:()=>Promise<boolean>}) {
   const total = REPORTS_PER_SPIN;
+  const navigate = useNavigate();
+  const [busy, setBusy] = useState(false);
   if (spins > 0) return <Link to="/p/roata" className="block"><ShimmerButton background="var(--color-neon)" shimmerColor="#ffffff" borderRadius="14px" className="min-h-14 w-full justify-between border-neon px-5 text-[16px] font-extrabold text-on-neon shadow-[0_0_32px_-8px_var(--color-neon)]"><span>{t(lang,"spin")}</span><Disc3 className="animate-[spin_3s_linear_infinite]"/></ShimmerButton></Link>;
-  return <button type="button" data-testid="reward-strip" onClick={onReport} className="panel flex w-full items-center gap-3 rounded-2xl border border-line px-4 py-3 text-left transition-colors hover:border-neon/40">
-    <span className="shrink-0 font-display text-[22px] leading-none">{filled}<span className="text-muted">/{total}</span></span>
-    <div className="flex min-w-12 flex-1 gap-1">{Array.from({length:total},(_,i)=>i).map(i=><div key={i} className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-3"><motion.div className="h-full rounded-full bg-neon" initial={false} animate={{width: i<filled ? "100%" : "0%"}} transition={{type:"spring",stiffness:200,damping:24,delay:i*.04}}/></div>)}</div>
-    <span className="shrink-0 whitespace-nowrap text-[12px] text-ink-2">{t(lang,"spinLeftShort",{n:Math.max(0,total-filled)})}</span>
-  </button>;
+  // Jury demo shortcut: unlocks one spin and opens the wheel, so the prize flow can be shown without 3 confirmed reports.
+  const simulate = async () => { if (busy) return; setBusy(true); const ok = await onSimulate(); setBusy(false); if (ok) navigate("/p/roata"); };
+  return <div className="flex items-stretch gap-2">
+    <button type="button" data-testid="reward-strip" onClick={onReport} className="panel flex min-w-0 flex-1 items-center gap-3 rounded-2xl border border-line px-4 py-3 text-left transition-colors hover:border-neon/40">
+      <span className="shrink-0 font-display text-[22px] leading-none">{filled}<span className="text-muted">/{total}</span></span>
+      <div className="flex min-w-8 flex-1 gap-1">{Array.from({length:total},(_,i)=>i).map(i=><div key={i} className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-3"><motion.div className="h-full rounded-full bg-neon" initial={false} animate={{width: i<filled ? "100%" : "0%"}} transition={{type:"spring",stiffness:200,damping:24,delay:i*.04}}/></div>)}</div>
+      <span className="shrink-0 whitespace-nowrap text-[12px] text-ink-2">{t(lang,"spinLeftShort",{n:Math.max(0,total-filled)})}</span>
+    </button>
+    <motion.button type="button" data-testid="simulate-wheel" onClick={simulate} disabled={busy} whileTap={{scale:.94}} title={SIMULATE[lang]} className="group flex w-[76px] shrink-0 flex-col items-center justify-center gap-1 rounded-2xl border border-dashed border-neon/45 bg-neon/[.06] px-1.5 py-2 text-center text-neon transition-colors hover:border-neon hover:bg-neon/[.12] disabled:opacity-50">
+      <Disc3 size={18} className={busy ? "animate-spin" : "transition-transform duration-700 group-hover:rotate-180"}/>
+      <span className="text-[10px] font-bold leading-[1.1]">{SIMULATE[lang]}</span>
+    </motion.button>
+  </div>;
 }
 
 /** One queue: tap the name to find it on the map; tap Mică/Medie/Mare to report. */

@@ -9,10 +9,10 @@ import { useOpsLang, type OpsLang } from "../i18n";
 
 const L = {
   ro: { waiting: "Se așteaptă următorul spin", title: "Roata Pulse", sub: "raportări validate → recompense", active: "Roata activă", spins: "Spinuri azi", awarded: "premii acordate", costBudget: "Cost azi · buget", of: (n: string) => `din ${n} lei`, budget: "buget", costSpin: "Cost estimat / spin", eligible: "șanse eligibile, live", deviceCap: "Plafon dispozitiv", perDay: "spinuri / zi",
-    oddsTitle: "Probabilități și stoc", oddsSub: "Modifică greutatea pentru a regla șansele live.", thresholds: (a: number, b: number) => `Praguri: ${a} · bonus la ${b}`, cols: ["Premiu", "Partener", "Greutate", "Șansă", "Stoc", "Câștigate / plafon", "Cost"], guaranteed: "GARANTAT · COST 0", weight: "Greutate", stock: "Stoc", unlimited: "∞ nelimitat",
+    oddsTitle: "Probabilități și stoc", oddsSub: "Greutatea reglează șansa; stocul și plafonul pe zi reglează câte premii se dau.", thresholds: (a: number, b: number) => `Praguri: ${a} · bonus la ${b}`, cols: ["Premiu", "Partener", "Greutate", "Șansă", "Stoc", "Câștigate / plafon", "Cost"], guaranteed: "GARANTAT · COST 0", weight: "Greutate", stock: "Stoc", cap: "Plafon pe zi", unlimited: "∞ nelimitat",
     wheel: "Roată live", spinning: "se învârte…", idle: "în așteptare", lastWin: "Ultimul câștig", settings: "Setări roată", perDevice: "Spinuri / zi / dispozitiv", rules: "Regulament public ↗", locale: "ro-RO" },
   en: { waiting: "Waiting for the next spin", title: "Pulse wheel", sub: "validated reports → rewards", active: "Wheel on", spins: "Spins today", awarded: "prizes given", costBudget: "Cost today · budget", of: (n: string) => `of ${n} lei`, budget: "budget", costSpin: "Expected cost / spin", eligible: "eligible odds, live", deviceCap: "Device cap", perDay: "spins / day",
-    oddsTitle: "Odds and stock", oddsSub: "Change a weight to tune the live odds.", thresholds: (a: number, b: number) => `Thresholds: ${a} · bonus at ${b}`, cols: ["Prize", "Partner", "Weight", "Chance", "Stock", "Won / cap", "Cost"], guaranteed: "GUARANTEED · COST 0", weight: "Weight", stock: "Stock", unlimited: "∞ unlimited",
+    oddsTitle: "Odds and stock", oddsSub: "Weight sets the chance; stock and daily cap set how many prizes go out.", thresholds: (a: number, b: number) => `Thresholds: ${a} · bonus at ${b}`, cols: ["Prize", "Partner", "Weight", "Chance", "Stock", "Won / cap", "Cost"], guaranteed: "GUARANTEED · COST 0", weight: "Weight", stock: "Stock", cap: "Daily cap", unlimited: "∞ unlimited",
     wheel: "Live wheel", spinning: "spinning…", idle: "waiting", lastWin: "Last win", settings: "Wheel settings", perDevice: "Spins / day / device", rules: "Public rules ↗", locale: "en-GB" },
 };
 
@@ -131,6 +131,7 @@ export function Wheel({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
             <div className="flex items-center justify-between border-b border-line px-4 py-3">
               <div>
                 <h2 className="h-section">{t.oddsTitle}</h2>
+                <p className="mt-0.5 text-[11.5px] text-muted">{t.oddsSub}</p>
               </div>
               <div className="font-mono text-[11px] text-muted">{t.thresholds(wheel.thresholds[0], wheel.thresholds[1])}</div>
             </div>
@@ -184,7 +185,15 @@ export function Wheel({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
                             <span>{p.wonToday} / ∞</span>
                           ) : (
                             <div className="flex items-center gap-2">
-                              <span className="w-16 tabular-nums">{p.wonToday} / {p.dailyCap}</span>
+                              <span className="tabular-nums">{p.wonToday} /</span>
+                              <input
+                                aria-label={`${t.cap} ${p.name[lang]}`}
+                                type="number"
+                                min="0"
+                                value={p.dailyCap}
+                                onChange={(e) => pulse.updateWheel({ prizes: wheel.prizes.map((x) => ({ ...x, dailyCap: x.id === p.id ? Math.max(0, +e.target.value) : x.dailyCap })) })}
+                                className="w-16 rounded border border-line bg-surface-2 p-2 text-right font-mono"
+                              />
                               <div className="h-1.5 w-12 overflow-hidden rounded-full bg-surface-3">
                                 <div
                                   className={cx("h-full rounded-full", capPct >= 100 ? "bg-crit" : capPct >= 80 ? "bg-warn" : "bg-neon")}

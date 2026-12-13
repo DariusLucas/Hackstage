@@ -1,3 +1,4 @@
+import { createManualState } from "../../shared/engine/manual";
 import { useEffect } from "react";
 import type { DemoAction, FacilityKind, PlanBScenario, PostEventReport, WheelUpdate, RedirectPreview, VenueId, WorldSnapshot } from "../../shared/types";
 import { VENUE_ID, setVenue as setVenueLocal } from "../../shared/venue";
@@ -50,9 +51,11 @@ export const opsStore = store;
 function startTimer() {
   timer = window.setInterval(() => { sim?.tick(.25); store.set(s => ({ ...s, world: sim!.snapshot(), history: sim!.history.slice(-120) })); }, 250);
 }
+/** Offline fallback keeps the manual MVP mode (default on), so the old full nav never shows while the server wakes up. */
+const simManual = () => ({ ...createManualState(), on: store.get().world?.manual?.on ?? true });
 function beginSim() {
   if (timer !== undefined) return;
-  sim = createWorld({ seed: 7, startT: store.get().world?.clock.t ?? 125 }); sim.feed = "sim";
+  sim = createWorld({ seed: 7, startT: store.get().world?.clock.t ?? 125, manual: simManual() }); sim.feed = "sim";
   store.set(s => ({ ...s, feed: "sim", ready: true, world: sim!.snapshot() }));
   startTimer();
 }
@@ -73,7 +76,7 @@ function boot() {
     store.set(s => ({ ...s, ready: true, feed: "live", world: w, history: [...s.history, { t: w.clock.t, waits: Object.fromEntries(w.facilities.map(f => [f.id, f.waitMin])) }].slice(-120) }));
   });
   socket.on("demo:wifi", down => { if (down) beginSim(); else if (socket.connected) endSim(); });
-  socket.on("demo:reset", () => { if (store.get().feed === "sim") { sim = createWorld({ seed: 7, startT: 125 }); sim.feed = "sim"; store.set(s => ({ ...s, world: sim!.snapshot() })); } });
+  socket.on("demo:reset", () => { if (store.get().feed === "sim") { sim = createWorld({ seed: 7, startT: 125, manual: simManual() }); sim.feed = "sim"; store.set(s => ({ ...s, world: sim!.snapshot() })); } });
 }
 
 export function useOpsPulse(): OpsPulse {

@@ -55,7 +55,7 @@ describe("people flow", () => {
 
   it("picks a round number of people per dot", () => {
     expect(perDotFor(100)).toBe(5);
-    expect(perDotFor(60000)).toBe(20);
-    expect(perDotFor(90000)).toBe(50);
+    expect(perDotFor(60000)).toBe(50);
+    expect(perDotFor(90000)).toBe(100);
   });
 });

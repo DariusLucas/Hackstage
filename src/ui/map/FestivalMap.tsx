@@ -215,6 +215,8 @@ export function FestivalMap({ facilities, selected, onPick, lang = "ro", variant
     if (!h.length || h.at(-1)!.t !== t) history.current = [...h.slice(-11), { t, people: Object.fromEntries(nodes.map((n) => [n.id, n.people])) }];
     return computeFlows(nodes);
   }, [flowOn, festivalMinute, facilities, manual, manualEntries, manualUnits, venue]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** small maps (phone) get smaller markers, so the map itself stays readable under them */
+  const fit = Math.max(0.68, Math.min(1, size.w / 640));
   const I = { top: insets.top ?? 8, right: insets.right ?? 8, bottom: insets.bottom ?? 8, left: insets.left ?? 8 };
 
   // fly to first search match
@@ -278,27 +280,47 @@ export function FestivalMap({ facilities, selected, onPick, lang = "ro", variant
           </g> : null; })}
           {/* set-end shockwave */}
           {shock && (() => { const s = STAGES.find((x) => x.id === shock.stageId); return s ? <circle key={shock.key} cx={s.x} cy={s.y} r={10} fill="none" stroke={dark ? "#39ff14" : "#e5007e"} strokeWidth={u(2)}><animate attributeName="r" from="10" to="320" dur="2s" fill="freeze"/><animate attributeName="opacity" from="1" to="0" dur="2s" fill="freeze"/></circle> : null; })()}
-          {/* static points from the legend */}
-          {poiShown.map((i) => { const Icon = ICONS[i.cat]; const r = u(variant === "phone" ? 9 : 8); const hit = q && matches.includes(i); return <g key={i.id} onClick={clickable(() => setInfo(i))} className="cursor-pointer">
-            <circle cx={i.x} cy={i.y} r={r * (hit ? 1.5 : 1)} fill={i.cat === "partner" || i.cat === "vip" ? palette.accent : palette.marker} stroke={hit ? palette.golden : "#fff"} strokeWidth={u(hit ? 2.5 : 1.2)}/>
-            {i.code ? <text x={i.x} y={i.y + r * .38} fontSize={r * (i.code.length > 1 ? .95 : 1.15)} fontWeight={700} textAnchor="middle" fill={palette.markerText} pointerEvents="none">{i.code}</text>
-              : Icon ? <Icon x={i.x - r * .62} y={i.y - r * .62} width={r * 1.24} height={r * 1.24} color={palette.markerText} strokeWidth={2.4} pointerEvents="none"/> : null}
-          </g>; })}
-          {/* live facilities: queue bubbles */}
-          {FACILITIES.map((m) => { const f = states[m.id]; const it = items.find((i) => i.id === m.id && i.kind === "facility")!; if (!f || !visible(it)) return null; const Icon = ICONS[it.cat]; const r = u(Math.max(10, Math.min(22, 9 + Math.sqrt(f.waitMin) * 3)) * (variant === "phone" ? 1.05 : 1)); const sel = selected === m.id; const closed = f.status === "closed"; const hit = q && matches.includes(it); if (noData(m.id)) return <g key={m.id} onClick={clickable(() => onPick ? onPick(m.id) : setInfo(it))} className="cursor-pointer" opacity={sel || hit ? 1 : .55}><circle cx={m.x} cy={m.y} r={u(8)} fill="#4b5563" stroke={sel || hit ? (dark ? "#39ff14" : palette.accent) : "#cbd5e1"} strokeWidth={u(sel || hit ? 3 : 1.2)}/>{Icon && <Icon x={m.x - u(4.6)} y={m.y - u(4.6)} width={u(9.2)} height={u(9.2)} color="#e5e7eb" strokeWidth={2.4} pointerEvents="none"/>}</g>; return <g key={m.id} onClick={clickable(() => onPick ? onPick(m.id) : setInfo(it))} className="cursor-pointer">
-            {f.status !== "ok" && !closed && <circle cx={m.x} cy={m.y} r={r} fill="none" stroke={waitColor(f.waitMin)} strokeWidth={u(2)}><animate attributeName="r" values={`${r};${r + u(14)}`} dur={f.status === "critical" ? "1.2s" : "2.4s"} repeatCount="indefinite"/><animate attributeName="opacity" values=".9;0" dur={f.status === "critical" ? "1.2s" : "2.4s"} repeatCount="indefinite"/></circle>}
-            <circle cx={m.x} cy={m.y} r={r} fill={closed ? "#555" : waitColor(f.waitMin)} stroke={sel || hit ? (dark ? "#39ff14" : palette.accent) : "#fff"} strokeWidth={u(sel || hit ? 3.5 : 2)}/>
-            {Icon && <Icon x={m.x - r * .55} y={m.y - r * .55} width={r * 1.1} height={r * 1.1} color="#111" strokeWidth={2.4} pointerEvents="none"/>}
-            {closed && <path d={`M${m.x - r * .6} ${m.y - r * .6} L${m.x + r * .6} ${m.y + r * .6} M${m.x + r * .6} ${m.y - r * .6} L${m.x - r * .6} ${m.y + r * .6}`} stroke="var(--color-crit)" strokeWidth={u(3)}/>}
-          </g>; })}
         </svg>
       </div>
-      {flow && <FlowLayer model={flow} project={projectRef} width={size.w} height={size.h} dark={dark} zoom={pxPerUnit}/>}
+      {flow && <FlowLayer model={flow} project={projectRef} width={size.w} height={size.h} dark={dark} zoom={pxPerUnit} venue={venue}/>}
       {/* Labels and stage names are drawn flat on top, at the tilted map's projected positions, in screen pixels:
           text never goes through the 3D transform or the zoom, so it stays sharp and the same size at every zoom. */}
       <svg className="pointer-events-none absolute inset-0 block h-full w-full" style={{ overflow: "hidden", textRendering: "geometricPrecision" }} aria-hidden="true">
-        {poiShown.filter((i) => showPoiLabels || (q && matches.includes(i)) || info?.id === i.id).map((i) => { const p = project(i.x, i.y); const hit = q && matches.includes(i); return <text key={`l${i.id}`} x={p.x} y={p.y + (variant === "phone" ? 9 : 8) * (hit ? 1.5 : 1) * p.k + 11} fontSize={10.5} fontWeight={600} textAnchor="middle" fill={palette.text} stroke={palette.ground} strokeWidth={3} strokeLinejoin="round" paintOrder="stroke">{i.label?.[lang] ?? i.name}</text>; })}
-        {FACILITIES.map((m) => { const f = states[m.id]; const it = items.find((i) => i.id === m.id && i.kind === "facility")!; if (!f || !visible(it)) return null; const sel = selected === m.id; const closed = f.status === "closed"; const hit = q && matches.includes(it); if (noData(m.id) && !sel) return null; if (!(showFacilityLabels || sel || hit || f.status === "critical" || closed)) return null; const p = project(m.x, m.y); const r = Math.max(10, Math.min(22, 9 + Math.sqrt(f.waitMin) * 3)) * (variant === "phone" ? 1.05 : 1); return <text key={`l${m.id}`} x={p.x} y={p.y + r * p.k + 12} fontSize={variant === "phone" ? 11.5 : 11} fontWeight={700} textAnchor="middle" fill={palette.text} stroke={palette.ground} strokeWidth={3.2} strokeLinejoin="round" paintOrder="stroke">{m.short} · {noData(m.id) ? "–" : closed ? "×" : f.waitMin < 1 ? UI.free[lang] : `${Math.round(f.waitMin)}′`}</text>; })}
+        {/* POI markers and live queue bubbles: drawn here, flat and in screen pixels, so icons stay sharp at any zoom
+            (inside the tilted 3D layer the browser rasterises them at low resolution) */}
+        {poiShown.map((i) => { const Icon = ICONS[i.cat]; const p = project(i.x, i.y); const hit = q && matches.includes(i); const r = (variant === "phone" ? 9 : 8) * p.k * fit * (hit ? 1.5 : 1); if (p.x < -20 || p.y < -20 || p.x > size.w + 20 || p.y > size.h + 20) return null; return <g key={i.id} onClick={clickable(() => setInfo(i))} className="pointer-events-auto cursor-pointer" data-testid="poi-marker">
+          <circle cx={p.x} cy={p.y} r={r + 3} fill="transparent"/>
+          <circle cx={p.x} cy={p.y + .8} r={r} fill="#000" opacity={.22}/>
+          <circle cx={p.x} cy={p.y} r={r} fill={i.cat === "partner" || i.cat === "vip" ? palette.accent : palette.marker} stroke={hit ? palette.golden : "#fff"} strokeWidth={hit ? 2.5 : 1.3}/>
+          {i.code ? <text x={p.x} y={p.y + r * .38} fontSize={r * (i.code.length > 1 ? .95 : 1.15)} fontWeight={700} textAnchor="middle" fill={palette.markerText} pointerEvents="none">{i.code}</text>
+            : Icon ? <Icon x={p.x - r * .62} y={p.y - r * .62} width={r * 1.24} height={r * 1.24} color={palette.markerText} strokeWidth={2.4} pointerEvents="none"/> : null}
+        </g>; })}
+        {FACILITIES.map((m) => { const f = states[m.id]; const it = items.find((i) => i.id === m.id && i.kind === "facility")!; if (!f || !visible(it)) return null; const p = project(m.x, m.y); if (p.x < -30 || p.y < -30 || p.x > size.w + 30 || p.y > size.h + 30) return null; const Icon = ICONS[it.cat]; const r = Math.max(10, Math.min(22, 9 + Math.sqrt(f.waitMin) * 3)) * (variant === "phone" ? 1.05 : 1) * p.k * fit; const sel = selected === m.id; const closed = f.status === "closed"; const hit = q && matches.includes(it); const pick = clickable(() => onPick ? onPick(m.id) : setInfo(it));
+          if (noData(m.id)) return <g key={m.id} onClick={pick} className="pointer-events-auto cursor-pointer" opacity={sel || hit ? 1 : .6} data-testid="facility-marker"><circle cx={p.x} cy={p.y} r={8 * p.k * fit} fill="#4b5563" stroke={sel || hit ? (dark ? "#39ff14" : palette.accent) : "#cbd5e1"} strokeWidth={sel || hit ? 3 : 1.2}/>{Icon && <Icon x={p.x - 4.6 * p.k} y={p.y - 4.6 * p.k} width={9.2 * p.k} height={9.2 * p.k} color="#e5e7eb" strokeWidth={2.4} pointerEvents="none"/>}</g>;
+          return <g key={m.id} onClick={pick} className="pointer-events-auto cursor-pointer" data-testid="facility-marker">
+            {f.status !== "ok" && !closed && <circle cx={p.x} cy={p.y} r={r} fill="none" stroke={waitColor(f.waitMin)} strokeWidth={2}><animate attributeName="r" values={`${r};${r + 14}`} dur={f.status === "critical" ? "1.2s" : "2.4s"} repeatCount="indefinite"/><animate attributeName="opacity" values=".9;0" dur={f.status === "critical" ? "1.2s" : "2.4s"} repeatCount="indefinite"/></circle>}
+            <circle cx={p.x} cy={p.y + 1} r={r} fill="#000" opacity={.25}/>
+            <circle cx={p.x} cy={p.y} r={r} fill={closed ? "#555" : waitColor(f.waitMin)} stroke={sel || hit ? (dark ? "#39ff14" : palette.accent) : "#fff"} strokeWidth={sel || hit ? 3.5 : 2}/>
+            {Icon && <Icon x={p.x - r * .55} y={p.y - r * .55} width={r * 1.1} height={r * 1.1} color="#111" strokeWidth={2.4} pointerEvents="none"/>}
+            {closed && <path d={`M${p.x - r * .6} ${p.y - r * .6} L${p.x + r * .6} ${p.y + r * .6} M${p.x + r * .6} ${p.y - r * .6} L${p.x - r * .6} ${p.y + r * .6}`} stroke="var(--color-crit)" strokeWidth={3}/>}
+          </g>; })}
+        {/* labels: most important first, a label that would overlap one already placed is left out (zoom in to see it) */}
+        {(() => {
+          type Lbl = { key: string; x: number; y: number; text: string; size: number; weight: number; prio: number };
+          const cands: Lbl[] = [];
+          for (const m of FACILITIES) { const f = states[m.id]; const it = items.find((i) => i.id === m.id && i.kind === "facility")!; if (!f || !visible(it)) continue; const sel = selected === m.id; const closed = f.status === "closed"; const hit = !!q && matches.includes(it); if (noData(m.id) && !sel) continue; if (!(showFacilityLabels || sel || hit || f.status === "critical" || closed)) continue; const p = project(m.x, m.y); const r = Math.max(10, Math.min(22, 9 + Math.sqrt(f.waitMin) * 3)) * (variant === "phone" ? 1.05 : 1) * p.k * fit; cands.push({ key: `l${m.id}`, x: p.x, y: p.y + r + 12, text: `${m.short} · ${noData(m.id) ? "–" : closed ? "×" : f.waitMin < 1 ? UI.free[lang] : `${Math.round(f.waitMin)}′`}`, size: variant === "phone" ? 11.5 : 11, weight: 700, prio: sel || hit ? 0 : f.status === "critical" ? 1 : 2 }); }
+          for (const i of poiShown) { if (!(showPoiLabels || (q && matches.includes(i)) || info?.id === i.id)) continue; const p = project(i.x, i.y); const hit = !!q && matches.includes(i); cands.push({ key: `l${i.id}`, x: p.x, y: p.y + (variant === "phone" ? 9 : 8) * (hit ? 1.5 : 1) * p.k * fit + 11, text: i.label?.[lang] ?? i.name, size: 10.5, weight: 600, prio: hit || info?.id === i.id ? 0 : MAJOR.includes(i.cat) ? 3 : 4 }); }
+          cands.sort((a, b) => a.prio - b.prio);
+          const placed: [number, number, number, number][] = [];
+          const out: Lbl[] = [];
+          for (const c of cands) {
+            if (c.x < -60 || c.y < -20 || c.x > size.w + 60 || c.y > size.h + 20) continue;
+            const w = c.text.length * c.size * .56 + 4, x0 = c.x - w / 2, y0 = c.y - c.size, x1 = c.x + w / 2, y1 = c.y + 3;
+            if (c.prio > 0 && placed.some(([a, b, cc, d]) => x0 < cc && x1 > a && y0 < d && y1 > b)) continue;
+            placed.push([x0, y0, x1, y1]); out.push(c);
+          }
+          return out.map((c) => <text key={c.key} x={c.x} y={c.y} fontSize={c.size} fontWeight={c.weight} textAnchor="middle" fill={palette.text} stroke={palette.ground} strokeWidth={3.2} strokeLinejoin="round" paintOrder="stroke">{c.text}</text>);
+        })()}
         {/* busiest places by shared locations (ops): a number and people/m², never who */}
         {density && !compact && density.hotspots.slice(0, 7).map((h) => { const p = project(h.x, h.y); const y = p.y - (h.kind === "stage" ? 30 : 24 * p.k + 6); const loc = lang === "en" ? "en-GB" : "ro-RO"; const label = `~${h.estimated.toLocaleString(loc)} · ${h.peakPpm.toLocaleString(loc)}/m²`; const w = label.length * 6.1 + 22; return <g key={`hs${h.id}`} data-testid="density-hotspot">
           <rect x={p.x - w / 2} y={y - 10} width={w} height={20} rx={10} fill="rgba(8,10,20,.82)" stroke={DENSITY_COLORS[h.level]} strokeWidth={1.4}/>

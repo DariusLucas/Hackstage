@@ -292,6 +292,9 @@ export interface WheelConfig {
   enabled: boolean;
 }
 
+/** Organizer change from the Roata page. With `replace`, `prizes` is the whole list (adds new ids, drops missing ones). */
+export type WheelUpdate = Partial<Pick<WheelConfig, "dailyBudgetLei" | "spinsPerDayCap" | "enabled">> & { replace?: boolean; prizes?: ({ id: string; name?: string; partner?: string } & Partial<Pick<Prize, "weight" | "stock" | "unitCostLei" | "dailyCap">>)[] };
+
 export interface SpinResult {
   prizeId: string;
   token: string;  // short redeem code, e.g. "PLS-7KQ2"
@@ -451,6 +454,8 @@ export interface ClientToServer {
   "profile:update": (p: Partial<Pick<DeviceProfile, "lang" | "ticket" | "zoneId" | "consentOps" | "consentMarketing" | "consentLocation">>) => void;
   report: (p: { reportId: string; facilityId: string; level: QueueLevel; questionId?: string; clientAt: number; offlineQueued?: boolean }) => void;
   spin: (ack: (r: { ok: true; result: SpinResult; prize: Prize } | { ok: false; reason: string }) => void) => void;
+  /** jury demo: give this phone one spin now (skips the 3 confirmed reports) */
+  "spin:demo": (ack: (r: { ok: boolean }) => void) => void;
 
   "ops:cluster:assign": (p: { clusterId: string; team: string }) => void;
   "ops:cluster:resolve": (p: { clusterId: string }) => void;
@@ -464,7 +469,7 @@ export interface ClientToServer {
   "ops:planb:toggle": (p: { compensationId: string; enabled: boolean }) => void;
   "ops:planb:approve": (p: { messageIndex: number }) => void;
   "ops:planb:send": () => void;
-  "ops:wheel:update": (p: Partial<Pick<WheelConfig, "dailyBudgetLei" | "spinsPerDayCap" | "enabled">> & { prizes?: Pick<Prize, "id" | "weight" | "stock" | "unitCostLei" | "dailyCap">[] }) => void;
+  "ops:wheel:update": (p: WheelUpdate) => void;
   "ops:ab:run": (p: { kind: FacilityKind }) => void;
   "ops:demo": (a: DemoAction) => void;
   "ops:venue": (p: { venueId: VenueId }) => void; // switch the live layout (resets the world)

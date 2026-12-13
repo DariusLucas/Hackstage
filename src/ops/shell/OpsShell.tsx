@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { Link, NavLink, Route, Routes, useLocation } from "react-router-dom";
+import { Link, Route, Routes, useLocation } from "react-router-dom";
 import { Activity, AlertTriangle, BadgeCheck, CloudRain, Disc3, Menu, Play, Radio, SlidersHorizontal, WifiOff } from "lucide-react";
 import { formatClock } from "@shared/time";
 import { LINEUP, VENUES, VENUE_IDS } from "@shared/venue";
@@ -27,16 +27,18 @@ import { useDemoHotkeys } from "../kit/demoHotkeys";
 import { HeartbeatProvider, useHeartbeat } from "../kit/heartbeat";
 import { SeriesProvider, useSeries } from "../kit/series";
 import { EcgLine } from "../kit/EcgLine";
+import { NavKey } from "./NavKey";
 import { locale, useOpsLang, useT, type OpsDict } from "../i18n";
 import { bootAssistant, changeLang } from "../assist/store";
 import { AssistantButton, AssistantOverlays, ModeBadge, useAssistantHotkey } from "../assist/ui";
 import { ReportButton, ReportSheet } from "@/ui/report/ReportSheet";
 
 /** Manual data mode (MVP): only the screens that run on the organizer's own data. */
-const manualNav = (m: ManualDict["nav"]) => [
+const manualNav = (m: ManualDict["nav"], t: OpsDict["nav"]) => [
   ["/ops", m.live, Radio, m.live],
   ["/ops/simulare", m.simulate, SlidersHorizontal, m.simulate],
   ["/ops/raport", m.partners, BadgeCheck, m.partners],
+  ["/ops/roata", t.wheel, Disc3, t.wheelTitle],
 ] as const;
 const navFor = (t: OpsDict["nav"], m: ManualDict["nav"]) => [
   ["/ops", t.live, Radio, t.live],
@@ -44,8 +46,8 @@ const navFor = (t: OpsDict["nav"], m: ManualDict["nav"]) => [
   ["/ops/incidente", t.incidents, AlertTriangle, t.incidents],
   ["/ops/planb", t.planb, CloudRain, t.planb],
   ["/ops/ab", t.ab, Activity, t.abTitle],
-  ["/ops/roata", t.wheel, Disc3, t.wheelTitle],
   ["/ops/raport", t.report, BadgeCheck, t.report],
+  ["/ops/roata", t.wheel, Disc3, t.wheelTitle],
   ["/ops/demo", t.demo, Play, t.demoTitle],
 ] as const;
 
@@ -99,7 +101,7 @@ function OpsShellContent({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
   const M = useMT();
   const w = pulse.world ?? createMockWorld();
   const manualOn = !!w.manual?.on;
-  const nav = manualOn ? manualNav(M.nav) : navFor(T.nav, M.nav);
+  const nav = manualOn ? manualNav(M.nav, T.nav) : navFor(T.nav, M.nav);
   const [floating, setFloating] = useState(false);
   const [reporting, setReporting] = useState(false);
   const location = useLocation();
@@ -126,7 +128,7 @@ function OpsShellContent({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
     </motion.span>
   );
   const incidentBadge = (to: string) => to === "/ops/incidente" && openCount > 0 && (
-    <span className="absolute -right-2.5 -top-1.5 rounded-full bg-warn px-1 font-mono text-[9px] font-bold leading-[14px] text-bg">{openCount}</span>
+    <span className="absolute -right-2 -top-2 z-10 rounded-full bg-warn px-1 font-mono text-[9px] font-bold leading-[14px] text-bg">{openCount}</span>
   );
   const clock = (
     <div className="flex items-baseline gap-1.5">
@@ -149,18 +151,12 @@ function OpsShellContent({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
 
       {/* desktop rail */}
       <aside className="glass fixed inset-y-0 left-0 z-30 hidden w-[88px] flex-col items-center border-r border-line py-3 lg:flex">
-        <Link to="/ops" className="mb-6 mt-3" aria-label="Pulse Live">{mark(30)}</Link>
-        <nav className="flex w-full flex-col items-center gap-1 px-2">
-          {nav.map(([to, label, Icon, title]) => {
-            const active = isActive(to);
-            return (
-              <NavLink key={to} to={to} end={to === "/ops"} title={title} className={cx("relative flex h-[58px] w-full flex-col items-center justify-center gap-1 rounded-xl text-muted transition-colors hover:text-ink", active && "text-neon")}>
-                {active && <motion.span layoutId="ops-rail-pill" transition={reduce ? { duration: 0 } : spring} className="absolute inset-0 -z-10 rounded-xl bg-neon/[.07] ring-1 ring-neon/30" />}
-                <div className="relative"><Icon size={18} />{incidentBadge(to)}</div>
-                <span className="text-[10.5px] font-semibold">{label}</span>
-              </NavLink>
-            );
-          })}
+        <Link to="/ops" className="mb-4 mt-3" aria-label="Pulse Live">{mark(30)}</Link>
+        <span aria-hidden className="mb-3 h-px w-10 bg-gradient-to-r from-transparent via-line-strong to-transparent" />
+        <nav className="flex w-full flex-col items-center gap-1.5 px-2.5">
+          {nav.map(([to, label, Icon, title]) => (
+            <NavKey key={to} to={to} label={label} title={title} Icon={Icon} active={isActive(to)} live={to === "/ops" && w.feed !== "sim"} badge={incidentBadge(to)} />
+          ))}
         </nav>
         {!manualOn && <button onClick={() => setFloating((v) => !v)} title={T.shell.demoKey} aria-label={T.shell.openDemo} className={cx("mt-auto rounded-lg border p-2 transition-colors", floating ? "border-neon/60 bg-neon/10 text-neon" : "border-line text-muted hover:text-ink")}>
           <Menu size={17} />
@@ -230,16 +226,9 @@ function OpsShellContent({ pulse }: { pulse: ReturnType<typeof useOpsPulse> }) {
       {/* phone & tablet tab bar */}
       <nav aria-label={T.nav.sections} className="glass fixed inset-x-0 bottom-0 z-30 border-t border-line pb-[env(safe-area-inset-bottom)] lg:hidden">
         <div className="grid" style={{ gridTemplateColumns: `repeat(${nav.length}, minmax(0, 1fr))` }}>
-          {nav.map(([to, label, Icon, title]) => {
-            const active = isActive(to);
-            return (
-              <NavLink key={to} to={to} end={to === "/ops"} aria-label={title} className={cx("relative flex h-[64px] flex-col items-center justify-center gap-1 text-muted", active && "text-neon")}>
-                {active && <motion.span layoutId="ops-tab-pill" transition={reduce ? { duration: 0 } : spring} className="absolute inset-x-1.5 inset-y-2 -z-10 rounded-xl bg-neon/[.08] ring-1 ring-neon/25" />}
-                <div className="relative"><Icon size={19} />{incidentBadge(to)}</div>
-                <span className="text-[10px] font-semibold leading-none">{label}</span>
-              </NavLink>
-            );
-          })}
+          {nav.map(([to, label, Icon, title]) => (
+            <NavKey key={to} compact to={to} label={label} title={title} Icon={Icon} active={isActive(to)} live={to === "/ops" && w.feed !== "sim"} badge={incidentBadge(to)} />
+          ))}
         </div>
       </nav>
 

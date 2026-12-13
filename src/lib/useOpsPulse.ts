@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import type { DemoAction, FacilityKind, PlanBScenario, PostEventReport, WheelConfig, Prize, RedirectPreview, VenueId, WorldSnapshot } from "../../shared/types";
+import type { DemoAction, FacilityKind, PlanBScenario, PostEventReport, WheelUpdate, RedirectPreview, VenueId, WorldSnapshot } from "../../shared/types";
 import { VENUE_ID, setVenue as setVenueLocal } from "../../shared/venue";
 import { createWorld } from "../../shared/engine";
 import type { EventKind, EventSize, ManualEntry } from "../../shared/engine/manual";
@@ -20,7 +20,7 @@ export interface OpsPulse {
   /** Organizer tool: send the redirect to consenting phones. */
   sendRedirect(facilityId: string): Promise<{ ok: boolean; phones: number }>;
   runPlanB(s: PlanBScenario): void; togglePlanBComp(id: string, enabled: boolean): void; approvePlanBMessage(index: number): void; sendPlanB(): void;
-  updateWheel(p: Partial<Pick<WheelConfig, "dailyBudgetLei" | "spinsPerDayCap" | "enabled">> & { prizes?: Pick<Prize, "id" | "weight" | "stock" | "unitCostLei" | "dailyCap">[] }): void;
+  updateWheel(p: WheelUpdate): void;
   runAb(kind: FacilityKind): void; demo(a: DemoAction): void; setVenue(id: VenueId): void; report(): Promise<PostEventReport>;
   /** Manual data mode (MVP). All of these need the server; offline they do nothing. */
   manual: {

@@ -10,7 +10,7 @@
  * Stages take "people present" and feed the crowd heat map.
  */
 import type { Facility, FacilityStatus, VenueId } from "../types";
-import { FACILITIES, STAGES, VENUE_ID } from "../venue";
+import { FACILITIES, STAGES, VENUE_ID, VENUES } from "../venue";
 
 export type PlaceMeasure = "queue" | "crowd";
 export type ManualSource = "typed" | "button";
@@ -118,12 +118,14 @@ function stageChips(capacity: number): [number, number][] {
 }
 
 /** Every place the organizer can enter data for, in the current venue. Parking and Fast Lane are left out. */
-export function manualPlaces(): ManualPlace[] {
-  const stages = STAGES.map((s): ManualPlace => ({ id: STAGE_PREFIX + s.id, name: s.name, group: "stage", measure: "crowd", x: s.x, y: s.y, zoneId: s.zoneId, cap: Math.round(s.capacity * 1.2), chips: stageChips(s.capacity), capacity: s.capacity }));
-  const facilities = FACILITIES.map((f): ManualPlace => { const g = groupOf(f) as Exclude<PlaceGroup, "stage">; const cap = Math.floor(f.servers * f.serviceRatePerServer * maxWaitFor(g)); return { id: f.id, name: f.short, group: g, measure: "queue", x: f.x, y: f.y, zoneId: f.zoneId, cap, chips: queueChips(cap), facility: f }; });
+export function manualPlaces(venueId?: VenueId): ManualPlace[] {
+  const layout = venueId ? VENUES[venueId] : { stages: STAGES, facilities: FACILITIES };
+  const stages = layout.stages.map((s): ManualPlace => ({ id: STAGE_PREFIX + s.id, name: s.name, group: "stage", measure: "crowd", x: s.x, y: s.y, zoneId: s.zoneId, cap: Math.round(s.capacity * 1.2), chips: stageChips(s.capacity), capacity: s.capacity }));
+  const facilities = layout.facilities.map((f): ManualPlace => { const g = groupOf(f) as Exclude<PlaceGroup, "stage">; const cap = Math.floor(f.servers * f.serviceRatePerServer * maxWaitFor(g)); return { id: f.id, name: f.short, group: g, measure: "queue", x: f.x, y: f.y, zoneId: f.zoneId, cap, chips: queueChips(cap), facility: f }; });
   return [...stages, ...facilities];
 }
-export const placeById = (id: string) => manualPlaces().find((p) => p.id === id);
+/** A place at the live venue, or at the given one (a participant can report from the other event's map). */
+export const placeById = (id: string, venueId?: VenueId) => manualPlaces(venueId).find((p) => p.id === id);
 
 // ---------------------------------------------------------------------------------------------- input
 

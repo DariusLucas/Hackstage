@@ -13,7 +13,7 @@
  * walk on the grounds (the demo is not run in Costinești, so a real GPS fix would land outside the map).
  */
 import type { DensityCell, DensityHotspot, FacilityState, LineupSlot, LocationDensity, ZoneDensity } from "../types";
-import { FACILITIES, POIS, SITE_VIEW, STAGES, ZONES } from "../venue";
+import { FACILITIES, POIS, SITE_VIEW, STAGES, VENUE_ID, ZONES } from "../venue";
 import { gaussian, mulberry32 } from "./rng";
 
 /** map units per cell side (16 units ≈ 8 m) */
@@ -99,14 +99,25 @@ export function moveSpot(spot: SharedSpot, rng: () => number, step = 4) {
 }
 
 /** Where the audience stands relative to the stage marker, and how far it spreads (map units). */
-type Spread = { dx: number; dy: number; sx: number; sy: number };
-const STAGE_CROWD: Record<string, Spread & { back?: Spread }> = {
+export type Spread = { dx: number; dy: number; sx: number; sy: number };
+export const STAGE_CROWD: Record<string, Spread & { back?: Spread }> = {
   // back of the main field reaches the Lidl partner area (map D, ~1119,501)
   main: { dx: 0, dy: -110, sx: 150, sy: 95, back: { dx: 50, dy: -240, sx: 150, sy: 85 } },
   second: { dx: 0, dy: 60, sx: 80, sy: 55 },
   third: { dx: 0, dy: -55, sx: 70, sy: 40 },
   fool: { dx: 0, dy: 14, sx: 12, sy: 9 },
 };
+/** NIBIRU nights use the same grounds with other stage ids: the Arena is "main", Berăria Nibiru is "third". */
+const NIBIRU_CROWD: typeof STAGE_CROWD = {
+  // the Arena audience fills the palm plaza in front of it, up to the hedged lawns
+  main: { dx: 0, dy: -70, sx: 75, sy: 45, back: { dx: 0, dy: -140, sx: 80, sy: 30 } },
+  second: STAGE_CROWD.second!,
+  // the Berăria beer garden around the building
+  third: { dx: 0, dy: 0, sx: 34, sy: 38 },
+  fool: STAGE_CROWD.fool!,
+};
+/** Where a stage's audience stands, for the active layout. */
+export const crowdShape = (stageId: string): (Spread & { back?: Spread }) | undefined => (VENUE_ID === "nibiru" ? NIBIRU_CROWD : STAGE_CROWD)[stageId];
 const HOTSPOT_RADIUS = { stage: 170, gate: 22, other: 16 } as const;
 
 export function computeDensity(input: { t: number; seed: number; lineup: LineupSlot[]; facilities: FacilityState[]; spots: Iterable<SharedSpot>; prev?: LocationDensity; /** manual data mode: people per stage from the organizer, no roaming crowd, no noise */ manualStages?: Record<string, number> }): LocationDensity {
@@ -114,7 +125,7 @@ export function computeDensity(input: { t: number; seed: number; lineup: LineupS
   const grid = new Float64Array(COLS * ROWS);
   // simulated crowd that shares, as OPT_IN_RATE of the people at each place
   for (const s of STAGES) {
-    const shape = STAGE_CROWD[s.id] ?? { dx: 0, dy: 20, sx: 26, sy: 20 };
+    const shape = crowdShape(s.id) ?? { dx: 0, dy: 20, sx: 26, sy: 20 };
     const m = (manual ? manual[s.id] ?? 0 : stagePeople(input.lineup, s.id, input.t)) * OPT_IN_RATE;
     // packed front rows close to the stage, a looser crowd behind; the fuller the stage, the further back it reaches
     // (a headliner on the main stage fills the field up to the Lidl area behind it)
@@ -164,7 +175,7 @@ export function computeDensity(input: { t: number; seed: number; lineup: LineupS
 
   // named places: only cells that passed the k rule count, so a place never reveals a hidden cell
   const places = [
-    ...STAGES.map((s) => { const sh = STAGE_CROWD[s.id]; return { id: s.id, kind: "stage" as const, name: s.name, x: s.x + (sh?.dx ?? 0), y: s.y + (sh?.dy ?? 20), mx: s.x, my: s.y, r: s.id === "main" ? HOTSPOT_RADIUS.stage * 1.6 : HOTSPOT_RADIUS.stage * 0.6 }; }),
+    ...STAGES.map((s) => { const sh = crowdShape(s.id); return { id: s.id, kind: "stage" as const, name: s.name, x: s.x + (sh?.dx ?? 0), y: s.y + (sh?.dy ?? 20), mx: s.x, my: s.y, r: s.id === "main" ? HOTSPOT_RADIUS.stage * 1.6 : HOTSPOT_RADIUS.stage * 0.6 }; }),
     ...FACILITIES.map((f) => ({ id: f.id, kind: f.kind, name: f.short, x: f.x, y: f.y, mx: f.x, my: f.y, r: f.kind === "gate" ? HOTSPOT_RADIUS.gate : HOTSPOT_RADIUS.other })),
   ];
   const hotspots: DensityHotspot[] = [];

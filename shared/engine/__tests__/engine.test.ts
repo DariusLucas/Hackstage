@@ -43,7 +43,7 @@ describe("engine acceptance",()=>{
     expect(Math.max(...wave.facilities.filter(f=>f.id!==toilets[0]!.facility.id).map(f=>peaks.get(f.id)??0)),slot.artist).toBeLessThanOrEqual(12);
    }
   }
- });
+ }, 20_000); // a 4-hour simulation plus one per set: ~5 s on a fast machine, so the 5 s default is too tight
  it("ends one unique slot per end-set action and never reuses a slot",()=>{
   const world=createWorld({seed:9,startT:125});
   for(let i=0;i<LINEUP.length+3;i++)world.demo({type:"end_set_now"});
@@ -147,4 +147,20 @@ describe("engine acceptance",()=>{
   expect(copy.thanks(20).hu).toContain("20 ember");
  });
  it("gate move reroutes only the selected ticket share and rain changes arrivals for its duration",()=>{const baseline=createWorld({seed:33,startT:100}),changed=createWorld({seed:33,startT:100});for(const id of ["gate_nw","gate_se"]) {baseline.facilities.find(f=>f.id===id)!.queue=1000;changed.facilities.find(f=>f.id===id)!.queue=1000;}changed.gateClosures.push({from:"gate_nw",to:"gate_se",ticket:"GA"});baseline.facilities.find(f=>f.id==="bar_food")!.queue=100;changed.facilities.find(f=>f.id==="bar_food")!.queue=100;changed.rainUntil=changed.t+5;baseline.tick(.25);changed.tick(.25);expect(changed.facilities.find(f=>f.id==="gate_nw")!.queue).toBeLessThan(baseline.facilities.find(f=>f.id==="gate_nw")!.queue);expect(changed.facilities.find(f=>f.id==="gate_se")!.queue).toBeGreaterThan(baseline.facilities.find(f=>f.id==="gate_se")!.queue);expect(changed.facilities.find(f=>f.id==="bar_food")!.queue).toBeGreaterThan(baseline.facilities.find(f=>f.id==="bar_food")!.queue);});
+});
+
+import { applyPrizeEdits, defaultWheel as freshWheel, hasDefaultName } from "../wheel";
+describe("wheel prize edits (Roata page)", () => {
+  it("renames, adds and removes prizes but never drops the always-win fallback", () => {
+    const w = freshWheel();
+    applyPrizeEdits(w, [{ id: "drink", name: "Bere gratis", weight: 7 }]);
+    const drink = w.prizes.find((p) => p.id === "drink")!;
+    expect(drink.name.ro).toBe("Bere gratis");
+    expect(drink.name.en).toBe("Bere gratis");
+    expect(drink.weight).toBe(7);
+    expect(hasDefaultName("drink", drink.name.ro)).toBe(false);
+    applyPrizeEdits(w, [...w.prizes.filter((p) => p.id !== "disc5" && !p.isFallback).map((p) => ({ id: p.id })), { id: "p-new", name: "Tricou", weight: 2, stock: 5, dailyCap: 5, unitCostLei: 30 }], true);
+    expect(w.prizes.map((p) => p.id)).toEqual(["fast_lane", "nibiru", "drink", "stickers", "p-new", "badge"]);
+    expect(w.prizes.find((p) => p.id === "p-new")).toMatchObject({ wonToday: 0, stock: 5, unitCostLei: 30 });
+  });
 });

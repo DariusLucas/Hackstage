@@ -1,3 +1,4 @@
+import { LevelPill } from "@/ui/LevelDot";
 import { CrowdReports } from "./CrowdReports";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
@@ -53,7 +54,7 @@ export function ManualLive({ pulse }: { pulse: ReturnType<typeof useOpsPulse> })
         </div>
 
         <div className="relative min-h-[420px] flex-1 overflow-hidden rounded-xl border border-line">
-          <MapView facilities={w.facilities} onPick={(id) => setPicked((x) => x === id ? "" : id)} selected={picked} heat labels clusters={[]} festivalMinute={w.clock.t} density={w.density} manual={readings} />
+          <MapView facilities={w.facilities} onPick={(id) => setPicked((x) => x === id ? "" : id)} selected={picked} heat labels clusters={[]} festivalMinute={w.clock.t} density={w.density} manual={readings} manualEntries={view.entries} manualUnits={view.units} />
           {empty && (
             <div className="pointer-events-none absolute inset-0 grid place-items-center p-4">
               <div className="pointer-events-auto max-w-md rounded-2xl border border-line-strong bg-bg/90 p-5 text-center shadow-2xl backdrop-blur-md">
@@ -97,14 +98,13 @@ function PlaceRow({ p, r, on, onPick }: { p: ManualPlace; r: PlaceReading; on: b
   return (
     <li>
       <button onClick={onPick} className={cx("flex w-full items-center gap-2.5 rounded-lg border px-2.5 py-2 text-left transition-colors", on ? "border-neon/60 bg-neon/5" : "border-line hover:bg-surface-3")}>
-        <i className="h-8 w-1.5 shrink-0 rounded-full" style={{ background: statusColor(r.status) }} />
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-1.5"><span className="truncate text-[14px] font-semibold">{p.name}</span>{r.source !== "typed" && <Zap size={11} className="shrink-0 text-info" aria-label={m.forecast} />}</span>
           <span className="block truncate font-mono text-[11.5px] text-muted">{peopleText(r, lang, r.measure === "queue" ? m.inLine : m.present)}</span>
         </span>
         <span className="shrink-0 text-right">
-          {r.wait ? <span className="block font-mono text-[13.5px] font-bold" style={{ color: statusColor(r.status) }}>{waitText(r.wait)}</span> : <span className="block font-mono text-[13px] font-bold" style={{ color: statusColor(r.status) }}>{Math.round((r.mid / (p.capacity ?? 1)) * 100)}%</span>}
-          <span className="flex items-center justify-end gap-1 text-[11px] text-muted"><Trend size={12} />{r.trend === "up" ? m.trendUp : r.trend === "down" ? m.trendDown : m.trendFlat}</span>
+          <LevelPill color={statusColor(r.status)} className="font-mono text-[12.5px]">{r.wait ? waitText(r.wait) : `${Math.round((r.mid / (p.capacity ?? 1)) * 100)}%`}</LevelPill>
+          <span className="mt-1 flex items-center justify-end gap-1 text-[11px] text-muted"><Trend size={12} />{r.trend === "up" ? m.trendUp : r.trend === "down" ? m.trendDown : m.trendFlat}</span>
         </span>
       </button>
     </li>

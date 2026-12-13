@@ -43,7 +43,7 @@ describe("engine acceptance",()=>{
     expect(Math.max(...wave.facilities.filter(f=>f.id!==toilets[0]!.facility.id).map(f=>peaks.get(f.id)??0)),slot.artist).toBeLessThanOrEqual(12);
    }
   }
- });
+ }, 20_000); // a 4-hour simulation plus one per set: ~5 s on a fast machine, so the 5 s default is too tight
  it("ends one unique slot per end-set action and never reuses a slot",()=>{
   const world=createWorld({seed:9,startT:125});
   for(let i=0;i<LINEUP.length+3;i++)world.demo({type:"end_set_now"});

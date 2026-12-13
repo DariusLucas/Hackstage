@@ -14,6 +14,10 @@ import { Particles } from "@/components/magicui/particles";
 import { ShimmerButton } from "@/components/magicui/shimmer-button";
 import { formatClock } from "@shared/time";
 import { Logo, PulseMark } from "@/ui/Logo";
+import { LevelPill } from "@/ui/LevelDot";
+
+const TOP_QUEUES = 3, QUEUE_MIN = 3;
+const NO_QUEUES: Record<Lang, string> = { ro: "Nicio coadă peste 3 minute acum.", en: "No queue over 3 minutes right now.", bg: "В момента няма опашка над 3 минути.", hu: "Most nincs 3 percnél hosszabb sor." };
 import { shouldUseMock, useMockPublicPulse, usePublicPulse } from "./data";
 import { copy, detectLanguage, t } from "./i18n";
 import Wheel from "./Wheel";
@@ -180,20 +184,17 @@ function PhoneApp({pulse}:{pulse:PublicPulse}) {
             {!manual && <LocationCard lang={lang} location={state?.location} sharing={!!me?.consentLocation} demo={!previewing} onToggle={() => me?.consentLocation ? setLocation(false) : setSheet("location")} onExplain={() => setSheet("location")}/>}
             <section aria-labelledby="queues-title" className="flex flex-col gap-2">
               <div className="flex items-baseline justify-between px-0.5"><h2 id="queues-title" className="text-[17px] font-semibold">{t(lang,"queues")}</h2>{previewing ? <span className="text-[11px] font-medium text-info">{t(lang,"preview")}</span> : <span className="flex items-center gap-1.5 text-[11px] font-medium text-neon"><i className="h-1.5 w-1.5 animate-live rounded-full bg-neon"/>live</span>}</div>
-              {manual ? <ManualQueues lang={lang} places={manual.places} onPick={pickFacility} order={sortedFacilities.map(f=>f.id)}/> : <>{sortedFacilities.slice(0,5).map((facility) => {
-                const fs = state?.facilities.find((f)=>f.id===facility.id);
-                return <QueueRow key={facility.id} lang={lang} name={facility.name[lang]} landmark={facility.landmark[lang]} wait={fs?.waitMin??0} disabled={(cooldowns[facility.id]??0)>Date.now()} onPick={()=>pickFacility(facility.id)} onReport={(level)=>quickReport(facility.id,level)}/>;
-              })}
-              {sortedFacilities.length>5&&<MoreQueues lang={lang} count={sortedFacilities.length}>{sortedFacilities.slice(5).map(f=>{const wait=state?.facilities.find(x=>x.id===f.id)?.waitMin??0;const lv=levelOf(wait);return <button key={f.id} onClick={()=>pickFacility(f.id)} className="flex w-full items-center gap-3 rounded-lg bg-surface-2/70 p-3 text-left text-xs transition-colors hover:bg-surface-3"><i className="h-8 w-1 shrink-0 rounded-full" style={{background:levelColor[lv]}}/><span className="min-w-0 flex-1"><b className="block truncate text-[13px]">{f.name[lang]}</b><span className="mt-0.5 block truncate text-muted">{f.landmark[lang]}</span></span><span className="shrink-0 font-mono text-[12px] font-semibold">{wait<1?t(lang,"free"): `~${Math.round(wait)} min`}</span></button>})}</MoreQueues>}</>}
+              {manual ? <ManualQueues lang={lang} places={manual.places} onPick={pickFacility} order={sortedFacilities.map(f=>f.id)}/> : (() => {
+                // only real queues: the 3 longest, and only if over 3 minutes (Mihai 2026-12-13)
+                const top = sortedFacilities.filter((f) => Math.round(state?.facilities.find((x) => x.id === f.id)?.waitMin ?? 0) > QUEUE_MIN).slice(0, TOP_QUEUES);
+                if (!top.length) return <div className="rounded-xl border border-dashed border-line-strong p-4 text-sm text-muted">{NO_QUEUES[lang]}</div>;
+                return top.map((facility) => {
+                  const fs = state?.facilities.find((f)=>f.id===facility.id);
+                  return <QueueRow key={facility.id} lang={lang} name={facility.name[lang]} landmark={facility.landmark[lang]} wait={fs?.waitMin??0} disabled={(cooldowns[facility.id]??0)>Date.now()} onPick={()=>pickFacility(facility.id)} onReport={(level)=>quickReport(facility.id,level)}/>;
+                });
+              })()}
             </section>
-            <section className="space-y-2.5"><h2 className="px-0.5 text-[17px] font-semibold">{t(lang,"inbox")}</h2>
-              <AnimatePresence initial={false}>
-              {pulse.closures.slice(0,2).map((c)=><motion.article layout key={c.id} initial={reduce?false:{opacity:0,y:-8,scale:.98}} animate={{opacity:1,y:0,scale:1}} className="relative flex gap-3 overflow-hidden rounded-xl border border-neon/25 bg-neon/[.05] p-3.5"><CheckCircle2 className="mt-0.5 shrink-0 text-neon" size={19}/><p className="text-sm leading-relaxed">{c.text[lang]}</p></motion.article>)}
-              </AnimatePresence>
-              {pulse.recommendations.map((r)=><article key={r.id} className="panel flex gap-3 rounded-xl border border-line p-3.5"><MapPin className="mt-0.5 shrink-0 text-info" size={19}/><p className="text-sm leading-relaxed">{r.text[lang]} <span className="text-muted">{t(lang,"rec")}</span></p></article>)}
-              {pulse.notices.map((n)=><article key={n.id} className={`rounded-xl border p-3.5 text-sm leading-relaxed ${n.critical?"border-crit/50 bg-crit/10":"panel border-line"}`}>{n.critical&&<b className="mb-1 block text-[11px] font-bold text-crit">{t(lang,"official")}</b>}{n.text[lang]}</article>)}
-              {!pulse.closures.length&&!pulse.recommendations.length&&!pulse.notices.length&&<div className="rounded-xl border border-dashed border-line-strong p-4 text-sm leading-relaxed text-muted">{t(lang,"inboxEmpty")}</div>}
-            </section>
+            {pulse.notices.length > 0 && <section className="space-y-2.5">{pulse.notices.map((n)=><article key={n.id} className={`rounded-xl border p-3.5 text-sm leading-relaxed ${n.critical?"border-crit/50 bg-crit/10":"panel border-line"}`}>{n.critical&&<b className="mb-1 block text-[11px] font-bold text-crit">{t(lang,"official")}</b>}{n.text[lang]}</article>)}</section>}
           </div>
         </div>
         <footer className="mt-8 flex flex-col items-center gap-1 pb-5 text-xs text-muted">{!manual&&<button onClick={()=>setSheet("odds")} className="min-h-11 px-3 underline decoration-line-strong underline-offset-4 hover:text-ink">{t(lang,"odds")}</button>}<button onClick={()=>setSheet("data")} className="min-h-11 px-3 underline decoration-line-strong underline-offset-4 hover:text-ink">{t(lang,"myData")}</button></footer>
@@ -331,11 +332,10 @@ function RewardStrip({lang,spins,filled,onReport,onSimulate}:{lang:Lang;spins:nu
 function QueueRow({lang,name,landmark,wait,disabled,onPick,onReport}:{lang:Lang;name:string;landmark:string;wait:number;disabled:boolean;onPick:()=>void;onReport:(level:QueueLevel)=>void}) {
   const level = levelOf(wait);
   const labels = [t(lang,"small"),t(lang,"medium"),t(lang,"large")];
-  return <article className="panel relative overflow-hidden rounded-2xl border border-line py-3 pl-4 pr-3">
-    <span aria-hidden className="absolute inset-y-3 left-0 w-1 rounded-r-full" style={{background:levelColor[level],boxShadow:`0 0 14px ${levelColor[level]}`}}/>
+  return <article className="panel relative overflow-hidden rounded-2xl border border-line px-4 py-3">
     <div className="flex items-center justify-between gap-3">
       <button className="min-h-8 min-w-0 flex-1 text-left" onClick={onPick}><span className="block truncate text-[14.5px] font-semibold">{name}</span><span className="block truncate text-[12px] text-muted">{landmark}</span></button>
-      <div className="shrink-0 text-right"><span className="block whitespace-nowrap font-mono text-[17px] font-semibold leading-none">{wait<1?t(lang,"free"):<>~<NumberTicker value={Math.round(wait)}/> min</>}</span><span className="mt-1 block text-[11.5px] font-semibold" style={{color:levelColor[level]}}>{labels[["S","M","L"].indexOf(level)]}</span></div>
+      <div className="shrink-0 text-right"><span className="block whitespace-nowrap font-mono text-[17px] font-semibold leading-none">{wait<1?t(lang,"free"):<>~<NumberTicker value={Math.round(wait)}/> min</>}</span><LevelPill color={levelColor[level]} className="mt-1.5 text-[11px]">{labels[["S","M","L"].indexOf(level)]}</LevelPill></div>
     </div>
     <div className="mt-2.5 flex items-center justify-between gap-2">
       <AnimatePresence mode="wait" initial={false}><motion.span key={disabled?"thanks":"ask"} initial={{opacity:0,y:4}} animate={{opacity:1,y:0}} exit={{opacity:0,y:-4}} className={`whitespace-nowrap text-[12px] ${disabled?"font-semibold text-neon":"text-muted"}`}>{disabled?t(lang,"thanks"):t(lang,"ask")}</motion.span></AnimatePresence>
@@ -344,14 +344,6 @@ function QueueRow({lang,name,landmark,wait,disabled,onPick,onReport}:{lang:Lang;
   </article>;
 }
 
-function MoreQueues({lang,count,children}:{lang:Lang;count:number;children:ReactNode}) {
-  const [open, setOpen] = useState(false);
-  const reduce = useReducedMotion();
-  return <div className="panel overflow-hidden rounded-2xl border border-line">
-    <button onClick={()=>setOpen(v=>!v)} aria-expanded={open} className="flex min-h-12 w-full items-center justify-center gap-2 px-3 text-[13px] font-semibold"><motion.span animate={{rotate:open?90:0}}><ChevronRight size={16}/></motion.span>{t(lang,"seeAll",{n:count})}</button>
-    <AnimatePresence initial={false}>{open&&<motion.div initial={reduce?false:{height:0,opacity:0}} animate={{height:"auto",opacity:1}} exit={{height:0,opacity:0}} transition={{duration:reduce?0:.28,ease:[0.16,1,0.3,1]}} className="overflow-hidden"><div className="space-y-1.5 px-2 pb-2">{children}</div></motion.div>}</AnimatePresence>
-  </div>;
-}
 
 /** Bottom sheet on phones (drag down to close), centred dialog on desktop. */
 function Sheet({title,closeLabel,onClose,children}:{title:string;closeLabel:string;onClose:()=>void;children:ReactNode}) {
@@ -458,16 +450,14 @@ function ManualIntro({lang,hereName,onStop}:{lang:Lang;hereName?:string;onStop:(
 }
 
 function ManualQueues({lang,places,order,onPick}:{lang:Lang;places:Record<string,PlaceReading>;order:string[];onPick:(id:string)=>void}) {
-  const withData = order.filter((id) => places[id]?.wait);
-  const without = order.filter((id) => !places[id]?.wait);
+  // the 3 longest queues the organizer has data for, and only those over 3 minutes
+  const top = order.filter((id) => Math.round(places[id]?.wait?.mid ?? 0) > QUEUE_MIN).slice(0, TOP_QUEUES);
   const color = (s: PlaceReading["status"]) => s === "critical" ? "var(--color-crit)" : s === "busy" ? "var(--color-warn)" : "var(--color-ok)";
   return <>
-    {!withData.length && <div className="rounded-xl border border-dashed border-line-strong p-4 text-sm text-muted">{MANUAL_T.more[lang]}</div>}
-    {withData.map((id) => { const f = FACILITIES.find((x) => x.id === id)!; const r = places[id]!; return <button key={id} data-testid="manual-queue" onClick={() => onPick(id)} className="panel flex w-full items-center gap-3 rounded-xl border border-line p-3 text-left">
-      <i className="h-10 w-1.5 shrink-0 rounded-full" style={{background:color(r.status)}}/>
+    {!top.length && <div className="rounded-xl border border-dashed border-line-strong p-4 text-sm text-muted">{NO_QUEUES[lang]}</div>}
+    {top.map((id) => { const f = FACILITIES.find((x) => x.id === id)!; const r = places[id]!; return <button key={id} data-testid="manual-queue" onClick={() => onPick(id)} className="panel flex w-full items-center gap-3 rounded-xl border border-line px-4 py-3 text-left">
       <span className="min-w-0 flex-1"><span className="block truncate text-[14.5px] font-semibold">{f.name[lang]}</span><span className="block truncate text-[12px] text-muted">{peopleText(r, lang, MANUAL_T.inLine[lang])}</span></span>
-      <span className="shrink-0 font-mono text-[14px] font-bold" style={{color:color(r.status)}}>{waitText(r.wait!)}</span>
+      <LevelPill color={color(r.status)} className="shrink-0 font-mono text-[13px]">{waitText(r.wait!)}</LevelPill>
     </button>; })}
-    {without.length > 0 && <MoreQueues lang={lang} count={order.length}>{without.map((id) => { const f = FACILITIES.find((x) => x.id === id)!; return <button key={id} onClick={() => onPick(id)} className="flex w-full items-center gap-3 rounded-lg bg-surface-2/70 p-3 text-left text-xs hover:bg-surface-3"><i className="h-2 w-2 rounded-full bg-line-strong"/><span className="min-w-0 flex-1 truncate">{f.name[lang]}</span><span className="text-muted">{MANUAL_T.noData[lang]}</span></button>; })}</MoreQueues>}
   </>;
 }

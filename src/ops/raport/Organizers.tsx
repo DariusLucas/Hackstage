@@ -1,3 +1,4 @@
+import { LevelDot } from "@/ui/LevelDot";
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
@@ -20,8 +21,7 @@ export const Section = ({ title, right, children, className = "", testId }: { ti
 export function Tile({ label, value, sub, tone, testId }: { label: string; value: ReactNode; sub?: ReactNode; tone?: string; testId?: string }) {
   return (
     <div data-testid={testId} className="panel raport-card relative min-w-0 overflow-hidden rounded-xl border border-line px-4 pb-3 pt-3.5">
-      {tone && <i className="absolute inset-y-3 left-0 w-[3px] rounded-r" style={{ background: tone }} />}
-      <div className="text-[12px] font-medium text-muted">{label}</div>
+      <div className="flex items-center gap-2 text-[12px] font-medium text-muted">{tone && <LevelDot color={tone} size={7} />}{label}</div>
       <div className="mt-2 font-display text-[34px] leading-none tracking-[0.01em] text-ink">{value}</div>
       {sub && <div className="mt-2 truncate text-[12px] text-ink-2">{sub}</div>}
     </div>

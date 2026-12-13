@@ -1,5 +1,6 @@
+import { LevelDot } from "@/ui/LevelDot";
 /** Waze-style reports from phones and staff, newest first. Organizers confirm or dismiss what phones report. */
-import { useState, type ReactNode } from "react";
+import { Children, useState, type ReactNode } from "react";
 import { Check, ChevronDown, ShieldCheck, X } from "lucide-react";
 import { formatClock } from "@shared/time";
 import { manualPlaces } from "@shared/engine/manual";
@@ -10,40 +11,45 @@ import { Card, Eyebrow, cx } from "../kit/primitives";
 import type { useOpsPulse } from "../data";
 
 const TEXT = {
-  ro: { title: "Raportări", latest: "Ultimele raportări", people: (n: number) => n === 1 ? "1 persoană a raportat" : n % 100 >= 20 || (n >= 100 && n % 100 === 0) ? `${n} de persoane au raportat` : `${n} persoane au raportat`, at: "la", push: "din notificări", app: "din aplicație", last: "ultima", ok: "confirmat", empty: "Nicio raportare încă", staff: "Staff", phone: "Participant", confirm: "Confirmă", dismiss: "Respinge", confirmAll: (n: number) => `Confirmă ${n}`, dismissAll: "Respinge toate", details: "Vezi raportările", waiting: (n: number) => `${n} în verificare`, by: { estimate: "datele tale", others: "alte raportări", staff: "staff" } },
-  en: { title: "Reports", latest: "Latest reports", people: (n: number) => n === 1 ? "1 person reported" : `${n} people reported`, at: "at", push: "from notifications", app: "from the app", last: "last", ok: "confirmed", empty: "No reports yet", staff: "Staff", phone: "Participant", confirm: "Confirm", dismiss: "Dismiss", confirmAll: (n: number) => `Confirm ${n}`, dismissAll: "Dismiss all", details: "Show reports", waiting: (n: number) => `${n} being checked`, by: { estimate: "your data", others: "other reports", staff: "staff" } },
+  ro: { title: "Raportări", show: (n: number) => n === 1 ? "Vezi raportarea" : `Vezi cele ${n} raportări`, hide: "Ascunde", latest: "Ultimele raportări", people: (n: number) => n === 1 ? "1 persoană a raportat" : n % 100 >= 20 || (n >= 100 && n % 100 === 0) ? `${n} de persoane au raportat` : `${n} persoane au raportat`, at: "la", push: "din notificări", app: "din aplicație", last: "ultima", ok: "confirmat", empty: "Nicio raportare încă", staff: "Staff", phone: "Participant", confirm: "Confirmă", dismiss: "Respinge", confirmAll: (n: number) => `Confirmă ${n}`, dismissAll: "Respinge toate", waiting: (n: number) => `${n} în verificare`, by: { estimate: "datele tale", others: "alte raportări", staff: "staff" } },
+  en: { title: "Reports", show: (n: number) => n === 1 ? "See the report" : `See the ${n} reports`, hide: "Hide", latest: "Latest reports", people: (n: number) => n === 1 ? "1 person reported" : `${n} people reported`, at: "at", push: "from notifications", app: "from the app", last: "last", ok: "confirmed", empty: "No reports yet", staff: "Staff", phone: "Participant", confirm: "Confirm", dismiss: "Dismiss", confirmAll: (n: number) => `Confirm ${n}`, dismissAll: "Dismiss all", waiting: (n: number) => `${n} being checked`, by: { estimate: "your data", others: "other reports", staff: "staff" } },
 };
 
 export function CrowdReports({ pulse, limit = 6 }: { pulse: ReturnType<typeof useOpsPulse>; limit?: number }) {
   const lang = useOpsLang();
   const x = TEXT[lang];
-  const [open, setOpen] = useState<string | null>(null);
   const list = pulse.world?.crowdReports ?? [];
   const places = manualPlaces();
+  const pending = list.filter((r) => r.status === "pending").length;
   const groups = pulse.world?.crowdGroups ?? [];
-  const now = pulse.world?.clock.t ?? 0;
   const name = (id: string) => placeLabel(places.find((p) => p.id === id), lang) || id;
-  const keys = new Set(groups.map((g) => `${g.placeId}|${g.kind}`));
-  // A report shown inside an active group is not listed again on its own.
-  const inGroup = (r: OpsReport) => r.status !== "dismissed" && now - r.t <= 30 && r.t <= now + 1 && keys.has(`${r.placeId}|${r.kind}`);
-  const loose = list.filter((r) => !inGroup(r)).slice(0, limit);
-  const pending = list.filter((r) => r.status === "pending" && !r.staff).length;
-  const row = (r: OpsReport) => <Row key={r.id} r={r} lang={lang} label={name(r.placeId)} onReview={(ok) => pulse.crowd.review(r.id, ok)} />;
-  return <Card className="p-3">
+  // One card (Mihai 2026-12-13): each group is a row; tap it to see the single reports behind it.
+  const key = (placeId: string, kind: string) => `${placeId}|${kind}`;
+  const grouped = new Set(groups.map((g) => key(g.placeId, g.kind)));
+  const loose = list.filter((r) => !grouped.has(key(r.placeId, r.kind))).slice(0, limit);
+  const label = (id: string) => placeLabel(places.find((p) => p.id === id), lang) || id;
+  return <>
+  <Card className="p-3">
     <div className="flex items-baseline justify-between gap-2"><Eyebrow>{x.title}</Eyebrow>{list.length > 0 && <span className="font-mono text-[11px] text-muted">{pending > 0 ? `${pending} ${REPORT_T.status.pending![lang]}` : list.length}</span>}</div>
-    {!groups.length && !loose.length && <p className="mt-3 text-[13px] text-muted">{x.empty}</p>}
+    {!groups.length && !list.length && <p className="mt-3 text-[13px] text-muted">{x.empty}</p>}
     <ul data-testid="crowd-groups" className="mt-2 space-y-1.5">
-      {groups.slice(0, 10).map((g) => { const key = `${g.placeId}|${g.kind}`; const items = list.filter((r) => inGroup(r) && `${r.placeId}|${r.kind}` === key); return <GroupRow key={key} g={g} lang={lang} place={name(g.placeId)} open={open === key} count={items.length} onToggle={() => setOpen(open === key ? null : key)} onReview={(ok) => pulse.crowd.reviewGroup(g.placeId, g.kind, ok)}>{open === key && <ul className="mt-2 space-y-1">{items.map(row)}</ul>}</GroupRow>; })}
-      {loose.map(row)}
+      {groups.slice(0, 10).map((g) => <GroupRow key={key(g.placeId, g.kind)} g={g} lang={lang} place={name(g.placeId)} onReview={(ok) => pulse.crowd.reviewGroup(g.placeId, g.kind, ok)}>
+        {list.filter((r) => r.placeId === g.placeId && r.kind === g.kind).slice(0, limit).map((r) => <Row key={r.id} r={r} lang={lang} label={label(r.placeId)} onReview={(ok) => pulse.crowd.review(r.id, ok)} nested />)}
+      </GroupRow>)}
+      {loose.map((r) => <Row key={r.id} r={r} lang={lang} label={label(r.placeId)} onReview={(ok) => pulse.crowd.review(r.id, ok)} />)}
     </ul>
-  </Card>;
+  </Card>
+  </>;
 }
 
-function GroupRow({ g, lang, place, onReview, open, count, onToggle, children }: { g: ReportGroup; lang: "ro" | "en"; place: string; onReview: (ok: boolean) => void; open: boolean; count: number; onToggle: () => void; children?: ReactNode }) {
+function GroupRow({ g, lang, place, onReview, children }: { g: ReportGroup; lang: "ro" | "en"; place: string; onReview: (ok: boolean) => void; children?: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const count = Children.count(children);
   const x = TEXT[lang];
   const parts = [g.viaPush ? `${g.viaPush} ${x.push}` : "", g.viaButton ? `${g.viaButton} ${x.app}` : "", g.staff ? `${g.staff} ${x.staff}` : "", `${x.last} ${formatClock(g.lastT)}`].filter(Boolean);
-  return <li className="rounded-lg bg-surface-2/60 px-2.5 py-2"><div className="flex items-center gap-3">
-    <i className="h-10 w-1 shrink-0 rounded-full" style={{ background: kindColor(g.kind) }} />
+  return <li className="rounded-lg bg-surface-2/60">
+    <div className="flex items-center gap-3 px-2.5 py-2">
+    <LevelDot color={kindColor(g.kind)} size={9} className="ml-0.5" />
     <span className="w-10 shrink-0 text-right font-display text-[26px] leading-none tabular-nums">{g.people}</span>
     <div className="min-w-0 flex-1">
       <div className="text-[13px] leading-snug">{x.people(g.people).replace(/^\d+ /, "")} <b style={{ color: kindColor(g.kind) }}>„{reportKindLabel(g.kind, lang)}”</b> {x.at} <b>{place}</b></div>
@@ -52,18 +58,18 @@ function GroupRow({ g, lang, place, onReview, open, count, onToggle, children }:
         <button type="button" data-testid="group-confirm" onClick={() => onReview(true)} className="inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-lg bg-neon px-2.5 text-[12px] font-extrabold text-on-neon"><Check size={14} />{x.confirmAll(g.pending)}</button>
         <button type="button" aria-label={x.dismissAll} title={x.dismissAll} onClick={() => onReview(false)} className="grid h-8 w-8 place-items-center rounded-lg border border-line text-muted hover:bg-surface-3"><X size={14} /></button>
       </div>}
+      {count > 0 && <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-muted hover:text-ink"><ChevronDown size={12} className={cx("transition-transform", open && "rotate-180")} />{open ? x.hide : x.show(count)}</button>}
     </div>
-    {count > 0 && <button type="button" aria-expanded={open} aria-label={x.details} title={x.details} onClick={onToggle} className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-muted hover:bg-surface-3 hover:text-ink"><ChevronDown size={16} className={cx("transition-transform", open && "rotate-180")} /></button>}
     </div>
-    {children}
+    {open && count > 0 && <ul className="space-y-1 border-t border-line px-1.5 py-1.5">{children}</ul>}
   </li>;
 }
 
-function Row({ r, lang, label, onReview }: { r: OpsReport; lang: "ro" | "en"; label: string; onReview: (ok: boolean) => void }) {
+function Row({ r, lang, label, onReview, nested = false }: { r: OpsReport; lang: "ro" | "en"; label: string; onReview: (ok: boolean) => void; nested?: boolean }) {
     const x = TEXT[lang];
     const status = REPORT_T.status[r.status]![lang];
-    return <li className="flex items-center gap-2.5 rounded-lg bg-surface-2/60 px-2.5 py-2">
-      <i className="h-8 w-1 shrink-0 rounded-full" style={{ background: kindColor(r.kind) }} />
+    return <li className={cx("flex items-center gap-2.5 rounded-lg px-2.5 py-2", nested ? "bg-transparent" : "bg-surface-2/60")}>
+      <LevelDot color={kindColor(r.kind)} size={9} className="ml-0.5" />
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5"><span className="truncate text-[13.5px] font-semibold">{label}</span>
           {r.staff ? <span className="inline-flex shrink-0 items-center gap-0.5 rounded border border-info/50 px-1 text-[10px] font-bold text-info"><ShieldCheck size={10} />{x.staff}</span> : null}
